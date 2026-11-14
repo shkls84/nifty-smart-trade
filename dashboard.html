@@ -1,7 +1,35 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#d9eef5"><title>NIFTY Smart Trade</title>
 <style>
 :root{font-family:Inter,system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#24354b;background:linear-gradient(125deg,#e5f3fb 0%,#f0f7fa 52%,#e2f5ed 100%) fixed}*{box-sizing:border-box}body{margin:0}.wrap{max-width:1150px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0 24px}h1{font-size:20px;letter-spacing:.2px;margin:0;color:#263c56}h2{font-size:16px;margin:0 0 15px}small,.muted{color:#738196}.sub{font-size:12px;color:#728096;margin-top:5px}.pill{font-size:12px;border-radius:20px;padding:8px 12px;background:#e7f0f8;color:#315d7e}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:white;border:1px solid #dbe7ec;border-radius:13px;padding:18px;box-shadow:0 5px 20px #294f6b10}.value{font-size:19px;font-weight:650;margin-top:12px}.wide{grid-column:span 3}.side{grid-column:span 1}.chart{width:100%;height:300px;border-radius:8px;background:#fff}.controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:15px 0}button,input{border:1px solid #d5dde7;border-radius:8px;padding:10px 12px;font:inherit;background:#fff;color:#30465f}button{cursor:pointer}button.selected{background:#e7eef5;border-color:#93a8bd}button.primary{background:#2f6584;color:white;border-color:#2f6584}.notice{border-left:3px solid #a6b4c4;padding:12px;background:#f6f8fb;border-radius:4px;color:#526477;font-size:13px}.stat{font-size:12px;color:#728096}.stat b{display:block;font-size:16px;color:#344a60;margin-top:5px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.decision{color:#35647e;background:#e9f2f7;border-radius:8px;padding:5px 8px;display:inline-block}.error{color:#9a574f}.ok{color:#4c7b66}.footer{font-size:12px;color:#77879a;margin-top:20px}#chartEmpty{color:#7d8b9b;text-align:center;font-size:13px;padding:6px}svg text{font-size:10px;fill:#8a98a7}@media(max-width:750px){.wrap{padding:12px}header{align-items:flex-start}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wide,.side{grid-column:span 2}.two{grid-template-columns:1fr}.card{padding:14px}h1{font-size:19px}.chart{height:230px}}
-</style></head><body><div class="wrap"><header><div><h1>NIFTY SMART TRADE</h1><div class="sub">Professional market analytics · Phase 1 · v0.2.1</div></div><span class="pill">RESEARCH ONLY</span></header>
+
+/* v0.2.2 visual refresh: subdued sky/mint, compact professional typography */
+:root{background:linear-gradient(120deg,#d9eefb 0%,#eaf6fd 42%,#e1f7ee 100%) fixed;color:#183454;font-size:14px}
+body{background:transparent;font-size:14px}
+.wrap{max-width:1160px;padding:18px 18px 28px}
+header{padding:12px 0 23px}
+h1{font-size:21px;font-weight:750;color:#174d79;letter-spacing:.15px}
+h2{font-size:15px;color:#183d63;font-weight:700}
+.sub,.stat{font-size:11.5px;color:#62788d}
+.pill{background:#fff5dc;color:#755c22;border:1px solid #efd9a1;font-size:10px;font-weight:700;letter-spacing:.5px}
+.grid{gap:13px}
+.card{background:rgba(255,255,255,.94);border:1px solid #d0e5ee;border-radius:17px;padding:17px;box-shadow:0 7px 22px rgba(29,77,116,.09)}
+.grid>.card:nth-child(1){border-top:3px solid #6e9ac3}
+.grid>.card:nth-child(2){border-top:3px solid #70ad9e}
+.grid>.card:nth-child(3){border-top:3px solid #c39aa2}
+.grid>.card:nth-child(4){border-top:3px solid #d5b46c}
+.value{font-size:17px;color:#173a5e;line-height:1.25;margin-top:10px}
+.decision{font-size:15px!important;background:#e7effc;color:#245b96;border:1px solid #b8d0ed;border-radius:8px;padding:7px 12px;letter-spacing:.3px}
+.controls{gap:9px;margin:18px 0}
+button,input{font-size:13px;border-radius:9px;padding:10px 13px;border-color:#cbdde8}
+button.selected{background:#e0eefb;border-color:#7da6cc;color:#174a77;font-weight:650}
+button.primary{background:#237c78;border-color:#237c78;color:white;font-weight:650}
+button.primary:hover{background:#1b6662}
+.notice{background:#f2f8fc;border-left-color:#77a4c8}
+.stat b{font-size:15px;color:#24496d}
+.chart{background:transparent}
+.footer{font-size:11px}
+@media(max-width:750px){.wrap{padding:12px 12px 22px}header{padding:8px 0 20px}h1{font-size:18px}.grid{gap:11px}.card{padding:13px;border-radius:15px}.value{font-size:15px}.decision{font-size:14px!important}.pill{font-size:9px;padding:7px 9px}.controls{gap:7px}button,input{font-size:12px;padding:9px 11px}.chart{height:230px}}
+</style></head><body><div class="wrap"><header><div><h1>NIFTY SMART TRADE</h1><div class="sub">Professional market analytics · Phase 1 · v0.2.2 UI</div></div><span class="pill">RESEARCH ONLY</span></header>
 <div class="grid"><div class="card"><div class="stat">NIFTY 50 · Last candle close</div><div class="value" id="spot">—</div><div class="sub" id="asof">Not loaded</div></div><div class="card"><div class="stat">5-minute trend</div><div class="value" id="trend5">—</div></div><div class="card"><div class="stat">15-minute trend</div><div class="value" id="trend15">—</div></div><div class="card"><div class="stat">Trade decision</div><div class="value decision">NO TRADE</div><div class="sub">Validation pending</div></div></div>
 <div class="controls"><button id="b5" class="selected" onclick="setTF(5)">5 min</button><button id="b15" onclick="setTF(15)">15 min</button><label class="sub" for="date">Historical date</label><input type="date" id="date"><button class="primary" onclick="load()">Load data</button><button onclick="document.getElementById('date').value='';load()">Today</button><span class="sub" id="status">Waiting for data</span></div>
 <div class="grid"><section class="card wide"><h2>NIFTY 50 · Candlestick chart</h2><svg id="chart" class="chart" viewBox="0 0 780 300" preserveAspectRatio="none" role="img" aria-label="NIFTY candlestick chart"></svg><div id="chartEmpty">No candles loaded</div></section><section class="card side"><h2>Technical indicators</h2><div class="two"><div class="stat">RSI 14<b id="rsi">—</b></div><div class="stat">EMA 9<b id="ema9">—</b></div><div class="stat">EMA 21<b id="ema21">—</b></div><div class="stat">EMA 50<b id="ema50">—</b></div><div class="stat">MACD<b id="macd">—</b></div><div class="stat">ATR 14<b id="atr">—</b></div></div><div class="notice" style="margin-top:20px">Indicators use completed candles only. Insufficient history shows “—”.</div></section></div>
