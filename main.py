@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse
 from indicators import analyze
 from upstox import get_json
 
-app = FastAPI(title='NIFTY Smart Trade',version='0.2.0')
+app = FastAPI(title='NIFTY Smart Trade',version='0.2.1')
 KEY = 'NSE_INDEX|Nifty 50'
 IST = ZoneInfo('Asia/Kolkata')
 
@@ -19,7 +19,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.2.0','project':'NIFTY Smart Trade',
+    return {'status':'ok','version':'0.2.1','project':'NIFTY Smart Trade',
             'mode':'research_only','token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False}
 
@@ -94,3 +94,39 @@ async def option_chain(expiry_date:date):
     return await get_json('/v2/option/chain',{
         'instrument_key':os.getenv('NIFTY_INSTRUMENT_KEY',KEY),
         'expiry_date':expiry_date.isoformat()})
+
+
+def summarize_chain(rows):
+    """Diagnostics only; never infer a trading signal from these figures."""
+    if not isinstance(rows,list):
+        raise HTTPException(502,'Unexpected Upstox option-chain format')
+    if not rows:
+        return {'contracts':0,'spot':None,'atm_strike':None,'atm':[],
+                'total_call_oi':0,'total_put_oi':0,'aggregate_pcr':None,'warnings':['Empty option chain']}
+    spot=next((r.get('underlying_spot_price') for r in rows if isinstance(r,dict) and isinstance(r.get('underlying_spot_price'),(int,float)) and r['underlying_spot_price']>0),None)
+    eligible=[r for r in rows if isinstance(r,dict) and isinstance(r.get('strike_price'),(int,float))]
+    if not eligible:
+        raise HTTPException(502,'No valid strikes in option chain')
+    nearest=min(eligible,key=lambda r:abs(r['strike_price']-spot)) if spot is not None else None
+    near=sorted(eligible,key=lambda r:abs(r['strike_price']-spot))[:7] if spot is not None else []
+    def side(row,key):
+        d=row.get(key) or {}; md=d.get('market_data') or {}; gr=d.get('option_greeks') or {}
+        bid=md.get('bid_price');ask=md.get('ask_price');vol=md.get('volume');oi=md.get('oi')
+        spread=(ask-bid)/((ask+bid)/2)*100 if isinstance(bid,(int,float)) and isinstance(ask,(int,float)) and ask>0 and bid>0 and ask>=bid else None
+        flags=[]
+        if not isinstance(bid,(int,float)) or not isinstance(ask,(int,float)) or bid<=0 or ask<=0 or ask<bid:flags.append('INVALID_QUOTE')
+        if not isinstance(vol,(int,float)) or vol<=0:flags.append('NO_VOLUME')
+        if spread is not None and spread>3:flags.append('WIDE_SPREAD')
+        return {'bid':bid,'ask':ask,'ltp':md.get('ltp'),'volume':vol,'oi':oi,'iv':gr.get('iv'),'delta':gr.get('delta'),'spread_pct':round(spread,2) if spread is not None else None,'flags':flags}
+    call_oi=sum(max(0,(r.get('call_options') or {}).get('market_data',{}).get('oi') or 0) for r in eligible)
+    put_oi=sum(max(0,(r.get('put_options') or {}).get('market_data',{}).get('oi') or 0) for r in eligible)
+    return {'contracts':len(eligible),'spot':spot,'atm_strike':nearest['strike_price'] if nearest else None,
+            'atm':[{'strike':r['strike_price'],'call':side(r,'call_options'),'put':side(r,'put_options')} for r in sorted(near,key=lambda x:x['strike_price'])],
+            'total_call_oi':call_oi,'total_put_oi':put_oi,'aggregate_pcr':round(put_oi/call_oi,3) if call_oi>0 else None,
+            'warnings':['Quotes may be stale outside trading hours','Aggregate PCR depends on available strikes and is not a directional signal']}
+
+@app.get('/api/option-diagnostics')
+async def option_diagnostics(expiry_date:date):
+    payload=await option_chain(expiry_date)
+    result=summarize_chain(payload.get('data'))
+    return {'expiry_date':expiry_date.isoformat(),'mode':'research_only','decision':'NO_TRADE',**result}
