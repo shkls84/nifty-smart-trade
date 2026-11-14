@@ -1,4 +1,4 @@
-from backend.indicators import ema, rsi, analyze, patterns
+from indicators import ema, rsi, analyze, patterns
 
 def test_ema_seed():
     assert ema([1, 2, 3, 4], 3) == [None, None, 2.0, 3.0]
@@ -14,3 +14,13 @@ def test_doji():
 
 def test_no_trade():
     assert analyze([])['decision'] == 'NO_TRADE'
+
+def test_macd_warmup():
+    assert analyze([{'open':100,'high':102,'low':99,'close':101}]*20)['macd_line'] is None
+
+def test_macd_full():
+    bars=[{'open':100+i,'high':102+i,'low':99+i,'close':101+i} for i in range(45)]
+    result=analyze(bars)
+    assert result['macd_line'] is not None
+    assert result['macd_signal'] is not None
+    assert result['decision']=='NO_TRADE'

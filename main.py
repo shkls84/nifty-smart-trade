@@ -1,205 +1,96 @@
-
-"""NIFTY Smart Trade Phase 1 - Research-only API.
-
-Manual trading research. No automatic orders.
-"""
-
+"""NIFTY Smart Trade v0.2.0 research dashboard. No trading endpoints."""
 import os
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from urllib.parse import quote
-
+from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
-
 from indicators import analyze
 from upstox import get_json
 
+app = FastAPI(title='NIFTY Smart Trade',version='0.2.0')
+KEY = 'NSE_INDEX|Nifty 50'
+IST = ZoneInfo('Asia/Kolkata')
 
-app = FastAPI(
-    title="NIFTY Smart Trade",
-    version="0.1.1",
-    description="NIFTY options analysis - manual trading only"
-)
-
-
-@app.get("/", response_class=HTMLResponse)
+@app.get('/',response_class=HTMLResponse)
 def home():
-    return """
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta name="viewport"
-              content="width=device-width, initial-scale=1">
-        <title>NIFTY Smart Trade</title>
-        <style>
-            body {
-                font-family: Arial, sans-serif;
-                background: #101820;
-                color: white;
-                padding: 25px;
-                max-width: 750px;
-                margin: auto;
-            }
-            h1 { color: #e5bb54; }
-            .card {
-                background: #1d2935;
-                padding: 22px;
-                border-radius: 12px;
-                margin-top: 20px;
-            }
-            a { color: #e5bb54; }
-        </style>
-    </head>
-    <body>
-        <h1>NIFTY Smart Trade</h1>
-        <div class="card">
-            <h2>Phase 1 - v0.1.1</h2>
-            <p>Advanced NIFTY analysis development</p>
-            <p>Mode: Research Only</p>
-            <p>No automatic order execution.</p>
-            <p><a href="/health">Health Check</a></p>
-            <p><a href="/docs">API Documentation</a></p>
-        </div>
-    </body>
-    </html>
-    """
+    return Path(__file__).with_name('dashboard.html').read_text(encoding='utf-8')
 
-
-@app.get("/health")
+@app.get('/health')
 def health():
-    return {
-        "status": "ok",
-        "version": "0.1.1",
-        "project": "NIFTY Smart Trade",
-        "mode": "research_only",
-        "token_configured": bool(
-            os.getenv("UPSTOX_ACCESS_TOKEN", "").strip()
-        ),
-        "automatic_trading": False
-    }
+    return {'status':'ok','version':'0.2.0','project':'NIFTY Smart Trade',
+            'mode':'research_only','token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
+            'automatic_trading':False}
 
-
-@app.get("/api/instruments/config")
+@app.get('/api/instruments/config')
 def instrument_config():
-    return {
-        "nifty_instrument_key": os.getenv(
-            "NIFTY_INSTRUMENT_KEY",
-            "NSE_INDEX|Nifty 50"
-        ),
-        "note": "Verify instrument key with Upstox."
-    }
+    return {'nifty_instrument_key':os.getenv('NIFTY_INSTRUMENT_KEY',KEY)}
 
+def parse_candles(data):
+    result=[]
+    for x in data.get('data',{}).get('candles',[]):
+        if len(x)<5: continue
+        o,h,l,c=map(float,x[1:5])
+        if h < max(o,c) or l > min(o,c) or h <= 0 or l <= 0: continue
+        result.append({'timestamp':x[0],'open':o,'high':h,'low':l,'close':c,
+                       'volume':x[5] if len(x)>5 else None})
+    result.sort(key=lambda x:x['timestamp'])
+    return result
 
-@app.get("/api/candles")
-async def candles(
-    unit: str = Query(
-        "minutes",
-        pattern="^(minutes|hours|days)$"
-    ),
-    interval: int = Query(5, ge=1, le=300)
-):
-    if unit == "minutes" and interval not in (
-        1, 3, 5, 10, 15, 30
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Unsupported minute interval"
-        )
-
-    if unit in ("hours", "days") and interval != 1:
-        raise HTTPException(
-            status_code=400,
-            detail="Only interval 1 supported for this unit"
-        )
-
-    key = os.getenv(
-        "NIFTY_INSTRUMENT_KEY",
-        "NSE_INDEX|Nifty 50"
-    )
-
-    encoded_key = quote(key, safe="")
-
-    path = (
-        f"/v3/historical-candle/intraday/"
-        f"{encoded_key}/{unit}/{interval}"
-    )
-
-    data = await get_json(path)
-
-    raw = data.get("data", {}).get("candles", [])
-
-    parsed = []
-
-    for x in raw:
-        if len(x) < 5:
+def completed_candles(candles, interval):
+    now=datetime.now(timezone.utc)
+    result=[]
+    for candle in candles:
+        try:
+            ts=datetime.fromisoformat(candle['timestamp'].replace('Z','+00:00'))
+            if ts.tzinfo is None: continue
+            if ts.astimezone(timezone.utc)+timedelta(minutes=interval)<=now:
+                result.append(candle)
+        except (ValueError,TypeError):
             continue
+    return result
 
-        parsed.append({
-            "timestamp": x[0],
-            "open": x[1],
-            "high": x[2],
-            "low": x[3],
-            "close": x[4],
-            "volume": x[5] if len(x) > 5 else None
-        })
+async def fetch_candles(interval, trading_date=None):
+    if interval not in (1,3,5,10,15,30):
+        raise HTTPException(400,'Unsupported interval')
+    key=os.getenv('NIFTY_INSTRUMENT_KEY',KEY)
+    encoded=quote(key,safe='')
+    if trading_date:
+        # Upstox Historical Candle V3: /{instrument_key}/{unit}/{interval}/{to_date}/{from_date}
+        d=trading_date.isoformat()
+        path=f'/v3/historical-candle/{encoded}/minutes/{interval}/{d}/{d}'
+    else:
+        path=f'/v3/historical-candle/intraday/{encoded}/minutes/{interval}'
+    payload=await get_json(path)
+    return {'instrument_key':key,'interval':interval,'trading_date':str(trading_date) if trading_date else None,
+            'candles':parse_candles(payload),'source':'historical' if trading_date else 'intraday'}
 
-    parsed.sort(key=lambda x: x["timestamp"])
+@app.get('/api/candles')
+async def candles(interval:int=Query(5),trading_date:date|None=None):
+    return await fetch_candles(interval,trading_date)
 
-    return {
-        "instrument_key": key,
-        "unit": unit,
-        "interval": interval,
-        "candles": parsed,
-        "note": (
-            "Latest candle may be incomplete. "
-            "Do not assume it has closed."
-        )
-    }
+@app.get('/api/analysis')
+async def analysis(interval:int=Query(5),trading_date:date|None=None):
+    payload=await fetch_candles(interval,trading_date)
+    bars=completed_candles(payload['candles'],interval)
+    return {'interval_minutes':interval,'source':payload['source'],
+            'last_candle_time':bars[-1]['timestamp'] if bars else None,
+            **analyze(bars)}
 
+@app.get('/api/overview')
+async def overview(trading_date:date|None=None):
+    out={}
+    for interval in (5,15):
+        payload=await fetch_candles(interval,trading_date)
+        bars=completed_candles(payload['candles'],interval)
+        out[str(interval)]={'candles':bars[-120:],'analysis':analyze(bars)}
+    return {'mode':'research_only','decision':'NO_TRADE','trading_ready':False,
+            'source':'historical' if trading_date else 'intraday',
+            'trading_date':str(trading_date) if trading_date else None,'timeframes':out}
 
-@app.get("/api/analysis")
-async def analysis(
-    interval: int = Query(5, ge=1, le=15)
-):
-    if interval not in (5, 15):
-        raise HTTPException(
-            status_code=400,
-            detail="Only 5m and 15m analysis supported"
-        )
-
-    payload = await candles(
-        unit="minutes",
-        interval=interval
-    )
-
-    # Conservative handling:
-    # Exclude latest candle, which may still be forming.
-    completed = payload["candles"][:-1]
-
-    result = analyze(completed)
-
-    return {
-        "interval_minutes": interval,
-        "mode": "research_only",
-        "data_note": (
-            "Latest candle excluded conservatively; "
-            "a completed candle may also be omitted."
-        ),
-        **result
-    }
-
-
-@app.get("/api/option-chain")
-async def option_chain(expiry_date: date):
-    key = os.getenv(
-        "NIFTY_INSTRUMENT_KEY",
-        "NSE_INDEX|Nifty 50"
-    )
-
-    return await get_json(
-        "/v2/option/chain",
-        {
-            "instrument_key": key,
-            "expiry_date": expiry_date.isoformat()
-        }
-    )
+@app.get('/api/option-chain')
+async def option_chain(expiry_date:date):
+    return await get_json('/v2/option/chain',{
+        'instrument_key':os.getenv('NIFTY_INSTRUMENT_KEY',KEY),
+        'expiry_date':expiry_date.isoformat()})
