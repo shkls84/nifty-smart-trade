@@ -8,9 +8,19 @@ from fastapi.responses import HTMLResponse
 from indicators import analyze
 from upstox import get_json
 from live_quotes import router as live_router
+from upstox_stream import router as stream_router, start_stream, stop_stream
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.2.7')
+app = FastAPI(title='NIFTY Smart Trade', version='0.2.8')
 app.include_router(live_router)
+app.include_router(stream_router)
+
+@app.on_event('startup')
+async def on_startup():
+    await start_stream()
+
+@app.on_event('shutdown')
+async def on_shutdown():
+    await stop_stream()
 KEY = 'NSE_INDEX|Nifty 50'
 
 @app.get('/', response_class=HTMLResponse)
@@ -19,9 +29,9 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.2.7','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.2.8','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
-            'automatic_trading':False,'live_quote_mode':'REST snapshots (not WebSocket)'}
+            'automatic_trading':False,'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/instruments/config')
 def instrument_config():
