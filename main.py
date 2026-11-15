@@ -10,11 +10,13 @@ from upstox import get_json
 from live_quotes import router as live_router
 from upstox_stream import router as stream_router, start_stream, stop_stream
 from tick_candles import router as tick_candle_router
+from early_monitor import router as early_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.2.9')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.0')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
+app.include_router(early_router)
 
 @app.on_event('startup')
 async def on_startup():
@@ -31,7 +33,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.2.9','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.0','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
