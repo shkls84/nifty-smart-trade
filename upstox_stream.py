@@ -149,6 +149,8 @@ class Stream:
                         self.last_tick = {'type': 'tick', 'instrument_key': key, 'ltp': tick['ltp'],
                                           'market_time_ms': ltt, 'received_at_utc': datetime.now(timezone.utc).isoformat(),
                                           'research_only': True, 'decision': 'NO_TRADE'}
+                        from tick_candles import ingest
+                        ingest(self.last_tick)
                         await self.broadcast(self.last_tick)
             except asyncio.CancelledError: raise
             except Exception as exc:
