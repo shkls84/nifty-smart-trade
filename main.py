@@ -14,7 +14,7 @@ from early_monitor import router as early_router
 from candle_quality import router as quality_router
 from mtf_engine import build_timeframes
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.5')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.6')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -36,7 +36,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.5','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.6','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
@@ -101,6 +101,41 @@ async def mtf_observation():
     payload = await fetch_candles(1)
     result = build_timeframes(payload['candles'])
     return {'instrument_key':payload['instrument_key'], **result}
+
+@app.get('/api/mtf-summary')
+async def mtf_summary():
+    """Compact, read-only diagnostic. Does not authorize a trading signal."""
+    payload = await fetch_candles(1)
+    result = build_timeframes(payload['candles'])
+    return summarize_mtf(result, payload['instrument_key'])
+
+
+def summarize_mtf(result, instrument_key):
+    from datetime import datetime, timezone
+    summary = {}
+    for period in ('1', '5', '15'):
+        entry = result['timeframes'][period]
+        bars = entry['candles']
+        last = bars[-1]['timestamp'] if bars else None
+        # Freshness is measured against the latest closed candle's END, not its start.
+        age = None
+        if last:
+            end = datetime.fromisoformat(last.replace('Z', '+00:00'))
+            age = max(0, int((datetime.now(timezone.utc) - end).total_seconds() - int(period) * 60))
+        summary[period] = {
+            'complete_count': entry['complete_count'],
+            'incomplete_groups_excluded': entry['incomplete_groups_excluded'],
+            'last_closed': last,
+            'age_seconds': age,
+            'trend_observation': entry['trend_observation'],
+            'analysis': entry['analysis'],
+            'indicator_ready': {key: entry['analysis'].get(key) is not None for key in ('ema9','ema21','ema50','rsi14','macd_line')},
+        }
+    return {'instrument_key':instrument_key, 'timeframes':summary,
+            'quality':result['quality'], 'source':result['source'],
+            'independently_reconciled':False, 'persistence_enabled':False,
+            'research_only':True, 'decision':'NO_TRADE', 'signal_enabled':False}
+
 
 @app.get('/api/option-chain')
 async def option_chain(expiry_date:date):
