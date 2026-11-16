@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.9')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.10')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.9','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.10','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.3.10.9',
+            'openapi_version_matches': app.version == '0.3.10.10',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -223,3 +223,24 @@ def summarize_chain(rows):
 async def option_diagnostics(expiry_date:date):
     payload=await option_chain(expiry_date)
     return {'expiry_date':expiry_date.isoformat(),'mode':'research_only','decision':'NO_TRADE',**summarize_chain(payload.get('data'))}
+
+
+@app.get('/api/historical-reconciliation')
+async def historical_reconciliation(trading_date: date | None = None):
+    """Compare independent Upstox 5m/15m bars to 1m-derived bars, read-only.
+
+    Without an explicit date this checks the current session only; it never
+    interprets a missing historical date as a holiday or a successful repair.
+    """
+    from history_reconciliation import compare_broker_timeframes
+    import asyncio
+    one, five, fifteen = await asyncio.gather(
+        fetch_candles(1, trading_date), fetch_candles(5, trading_date), fetch_candles(15, trading_date),
+        return_exceptions=True)
+    sources = {'1':one,'5':five,'15':fifteen}
+    errors = {k:type(v).__name__ for k,v in sources.items() if isinstance(v,BaseException)}
+    if errors:
+        return {'status':'UNAVAILABLE','source_errors':errors,'independently_reconciled':False,
+                'decision':'NO_TRADE','signal_ready':False,'research_only':True}
+    return {'instrument_key':one['instrument_key'],'trading_date':str(trading_date) if trading_date else None,
+            **compare_broker_timeframes(one['candles'],five['candles'],fifteen['candles'])}
