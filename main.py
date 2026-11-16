@@ -13,8 +13,9 @@ from tick_candles import router as tick_candle_router
 from early_monitor import router as early_router
 from candle_quality import router as quality_router
 from mtf_engine import build_timeframes
+from history_backfill import backfill
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.6')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.7')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -36,7 +37,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.6','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.7','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
@@ -136,6 +137,24 @@ def summarize_mtf(result, instrument_key):
             'independently_reconciled':False, 'persistence_enabled':False,
             'research_only':True, 'decision':'NO_TRADE', 'signal_enabled':False}
 
+
+@app.get('/api/history-readiness')
+async def history_readiness(previous_sessions:int=Query(4,ge=1,le=5)):
+    """Bounded historical backfill diagnostic; may require Upstox historical permissions."""
+    result = await backfill(fetch_candles, previous=previous_sessions)
+    return {'instrument_key':result['instrument_key'], 'sessions':result['sessions'],
+            'history_sessions_complete':result['history_sessions_complete'],
+            'history_sessions_requested':result['history_sessions_requested'],
+            'backfill_complete':result['backfill_complete'],
+            'timeframes':{period:{'complete_count':entry['complete_count'],
+                 'last_closed':entry['candles'][-1]['timestamp'] if entry['candles'] else None,
+                 'trend_observation':entry['trend_observation'],
+                 'analysis':entry['analysis'],'indicator_ready':entry['indicator_ready']}
+                 for period,entry in result['timeframes'].items()},
+            'quality':result['quality'], 'persistence_enabled':result['persistence_enabled'],
+            'persistence_mode':result['persistence_mode'],
+            'independently_reconciled':False,'research_only':True,
+            'decision':'NO_TRADE','signal_enabled':False}
 
 @app.get('/api/option-chain')
 async def option_chain(expiry_date:date):
