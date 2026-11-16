@@ -12,8 +12,9 @@ from upstox_stream import router as stream_router, start_stream, stop_stream
 from tick_candles import router as tick_candle_router
 from early_monitor import router as early_router
 from candle_quality import router as quality_router
+from mtf_engine import build_timeframes
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.4')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.5')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -35,7 +36,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.4','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.5','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
@@ -94,6 +95,12 @@ async def overview(trading_date:date|None=None):
     return {'mode':'research_only','decision':'NO_TRADE','trading_ready':False,
             'source':'historical' if trading_date else 'intraday',
             'trading_date':str(trading_date) if trading_date else None,'timeframes':out}
+
+@app.get('/api/mtf-observation')
+async def mtf_observation():
+    payload = await fetch_candles(1)
+    result = build_timeframes(payload['candles'])
+    return {'instrument_key':payload['instrument_key'], **result}
 
 @app.get('/api/option-chain')
 async def option_chain(expiry_date:date):
