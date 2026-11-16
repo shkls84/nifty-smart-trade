@@ -7,7 +7,8 @@ import asyncio
 import hashlib
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, time as clock_time
+from zoneinfo import ZoneInfo
 from email.utils import parsedate_to_datetime
 
 import httpx
@@ -22,7 +23,7 @@ _MAX_CACHE = 128
 # A single process-wide gate paces distinct upstream calls (cache hits do not wait).
 _PACING_LOCK = asyncio.Lock()
 _NEXT_REQUEST_AT = 0.0
-_STATS = {'upstream_requests': 0, 'cache_hits': 0, 'singleflight_joins': 0, 'cooldown_blocks': 0}
+_STATS = {'upstream_requests': 0, 'cache_hits': 0, 'singleflight_joins': 0, 'cooldown_blocks': 0, 'cache_misses': 0, 'expired_entries': 0}
 
 
 def cache_diagnostics():
@@ -30,6 +31,9 @@ def cache_diagnostics():
     return {
         'mode': 'process_local', 'multi_worker_shared': False,
         'fresh_entries': sum(expiry > now for expiry, _ in _CACHE.values()),
+        'cache_entry_ttl_remaining_seconds': sorted(round(expiry - now, 2) for expiry, _ in _CACHE.values() if expiry > now),
+        'cache_keys_count': len(_CACHE),
+        'intraday_cache_ttl_seconds': _ttl('/v3/historical-candle/intraday/example/minutes/1'),
         'inflight_requests': len(_INFLIGHT),
         'cooldown_remaining_seconds': max(0, int(_COOLDOWN_UNTIL - now + .999)),
         'min_request_spacing_seconds': max(0.0, float(os.getenv('NST_UPSTOX_MIN_REQUEST_SPACING_SECONDS', '2'))),
@@ -62,9 +66,17 @@ async def _pace_upstream():
 
 
 
+def _market_session_closed(now=None):
+    """Conservative IST session awareness; unverified holidays are not inferred."""
+    ist = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo('Asia/Kolkata'))
+    return ist.weekday() >= 5 or ist.time() >= clock_time(15, 35) or ist.time() < clock_time(9, 0)
+
+
 def _ttl(path):
     if '/historical-candle/' in path:
         if '/intraday/' in path:
+            if _market_session_closed():
+                return max(60, min(3600, int(os.getenv('NST_CLOSED_SESSION_CACHE_SECONDS', '900'))))
             return max(10, min(60, int(os.getenv('NST_CANDLE_CACHE_SECONDS', '30'))))
         return max(60, min(3600, int(os.getenv('NST_HISTORICAL_CACHE_SECONDS', '600'))))
     if '/option/chain' in path:
@@ -130,6 +142,10 @@ async def get_json(path: str, params: dict | None = None) -> dict:
         if cached and cached[0] > now:
             _STATS['cache_hits'] += 1
             return cached[1]
+        _STATS['cache_misses'] += 1
+        if cached:
+            _STATS['expired_entries'] += 1
+            _CACHE.pop(key, None)
         if now < _COOLDOWN_UNTIL:
             seconds = max(1, int(_COOLDOWN_UNTIL - now) + 1)
             _STATS['cooldown_blocks'] += 1

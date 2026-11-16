@@ -53,6 +53,7 @@ async def test_upstream_pacing(monkeypatch):
 
 def test_ttl_limits(monkeypatch):
     monkeypatch.setenv('NST_CANDLE_CACHE_SECONDS','1000')
+    monkeypatch.setattr(upstox, '_market_session_closed', lambda: False)
     assert upstox._ttl('/v3/historical-candle/intraday/x/minutes/1')==60
     assert upstox._ttl('/v3/historical-candle/x/minutes/1/2026-11-13/2026-11-13')==600
 
