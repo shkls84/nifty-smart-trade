@@ -19,11 +19,54 @@ _INFLIGHT = {}
 _COOLDOWN_UNTIL = 0.0
 _LOCK = asyncio.Lock()
 _MAX_CACHE = 128
+# A single process-wide gate paces distinct upstream calls (cache hits do not wait).
+_PACING_LOCK = asyncio.Lock()
+_NEXT_REQUEST_AT = 0.0
+_STATS = {'upstream_requests': 0, 'cache_hits': 0, 'singleflight_joins': 0, 'cooldown_blocks': 0}
+
+
+def cache_diagnostics():
+    now = time.monotonic()
+    return {
+        'mode': 'process_local', 'multi_worker_shared': False,
+        'fresh_entries': sum(expiry > now for expiry, _ in _CACHE.values()),
+        'inflight_requests': len(_INFLIGHT),
+        'cooldown_remaining_seconds': max(0, int(_COOLDOWN_UNTIL - now + .999)),
+        'min_request_spacing_seconds': max(0.0, float(os.getenv('NST_UPSTOX_MIN_REQUEST_SPACING_SECONDS', '2'))),
+        **_STATS, 'stale_data_served': False, 'research_only': True,
+        'decision': 'NO_TRADE', 'signal_enabled': False,
+    }
+
+
+async def _pace_upstream():
+    global _NEXT_REQUEST_AT
+    spacing = max(0.0, float(os.getenv('NST_UPSTOX_MIN_REQUEST_SPACING_SECONDS', '2')))
+    async with _PACING_LOCK:
+        now = time.monotonic()
+        if now < _COOLDOWN_UNTIL:
+            remaining = max(1, int(_COOLDOWN_UNTIL - now + .999))
+            raise HTTPException(503, {'code': 'UPSTREAM_COOLDOWN', 'retry_after_seconds': remaining,
+                                       'message': 'Upstox rate-limit cooldown active.'},
+                                headers={'Retry-After': str(remaining)})
+        wait = max(0.0, _NEXT_REQUEST_AT - now)
+        if wait:
+            await asyncio.sleep(wait)
+        now = time.monotonic()
+        if now < _COOLDOWN_UNTIL:
+            remaining = max(1, int(_COOLDOWN_UNTIL - now + .999))
+            raise HTTPException(503, {'code': 'UPSTREAM_COOLDOWN', 'retry_after_seconds': remaining,
+                                       'message': 'Upstox rate-limit cooldown active.'},
+                                headers={'Retry-After': str(remaining)})
+        _NEXT_REQUEST_AT = now + spacing
+        _STATS['upstream_requests'] += 1
+
 
 
 def _ttl(path):
     if '/historical-candle/' in path:
-        return max(15, int(os.getenv('NST_CANDLE_CACHE_SECONDS', '60')))
+        if '/intraday/' in path:
+            return max(10, min(60, int(os.getenv('NST_CANDLE_CACHE_SECONDS', '30'))))
+        return max(60, min(3600, int(os.getenv('NST_HISTORICAL_CACHE_SECONDS', '600'))))
     if '/option/chain' in path:
         return 10
     return 3
@@ -49,6 +92,7 @@ def _key(path, params, token):
 
 async def _request(path, params, token):
     global _COOLDOWN_UNTIL
+    await _pace_upstream()
     headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
@@ -84,13 +128,17 @@ async def get_json(path: str, params: dict | None = None) -> dict:
     async with _LOCK:
         cached = _CACHE.get(key)
         if cached and cached[0] > now:
+            _STATS['cache_hits'] += 1
             return cached[1]
         if now < _COOLDOWN_UNTIL:
             seconds = max(1, int(_COOLDOWN_UNTIL - now) + 1)
+            _STATS['cooldown_blocks'] += 1
             raise HTTPException(503, {'code':'UPSTREAM_COOLDOWN', 'retry_after_seconds': seconds,
                                       'message':'Upstox rate-limit cooldown active.'},
                                 headers={'Retry-After': str(seconds)})
         task = _INFLIGHT.get(key)
+        if task is not None:
+            _STATS['singleflight_joins'] += 1
         if task is None:
             task = asyncio.create_task(_request(path, params, token))
             _INFLIGHT[key] = task

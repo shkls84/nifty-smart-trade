@@ -15,7 +15,7 @@ from candle_quality import router as quality_router
 from mtf_engine import build_timeframes
 from history_backfill import backfill
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.9')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -37,9 +37,14 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.9','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
+
+@app.get('/api/upstox-cache-status')
+def upstox_cache_status():
+    from upstox import cache_diagnostics
+    return cache_diagnostics()
 
 @app.get('/api/instruments/config')
 def instrument_config():
