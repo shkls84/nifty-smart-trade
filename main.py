@@ -15,14 +15,16 @@ from candle_quality import router as quality_router
 from mtf_engine import build_timeframes
 from history_backfill import backfill
 from paper_tracker import router as paper_router
+from paper_quotes import router as paper_quote_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.3')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.4')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
 app.include_router(early_router)
 app.include_router(quality_router)
 app.include_router(paper_router)
+app.include_router(paper_quote_router)
 
 @app.on_event('startup')
 async def on_startup():
@@ -39,11 +41,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.3','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.4','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.3.10.3',
+            'openapi_version_matches': app.version == '0.3.10.4',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')

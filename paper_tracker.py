@@ -19,7 +19,9 @@ def _db_path():
 
 
 def _connect():
-    con = sqlite3.connect(_db_path(), timeout=10)
+    db = Path(_db_path())
+    db.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(str(db), timeout=10)
     con.row_factory = sqlite3.Row
     con.execute('''CREATE TABLE IF NOT EXISTS paper_trades (
         id TEXT PRIMARY KEY, created_at TEXT NOT NULL, instrument_key TEXT NOT NULL,
@@ -91,7 +93,9 @@ def paper_status():
     return {'mode': 'manual_paper_journal', 'research_only': True,
             'automatic_trading': False, 'signal_enabled': False,
             'quote_validation': 'USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED',
-            'storage': 'sqlite_local_ephemeral_unless_persistent_disk_configured',
+            'storage': 'sqlite_configured_path' if os.getenv('NST_PAPER_DB_PATH') else 'sqlite_local_ephemeral_unless_persistent_disk_configured',
+            'durable_storage_verified': False,
+            'database_path_configured': bool(os.getenv('NST_PAPER_DB_PATH')),
             'counts': {r['status']: r['n'] for r in rows}}
 
 
