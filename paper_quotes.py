@@ -1,6 +1,7 @@
 """Read-only option-chain quote validation. No orders or autonomous entries."""
 import math
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -26,6 +27,51 @@ def _number(value):
         return None
 
 
+def _parse_exchange_time(value):
+    """Parse explicit broker timestamp; never infer it from HTTP receipt time."""
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        if isinstance(value, (int, float)):
+            if not math.isfinite(value) or value <= 0:
+                return None
+            # Epoch seconds or milliseconds only; reject ambiguous small numbers.
+            seconds = value / 1000 if value > 1e11 else value
+            if seconds < 946684800:
+                return None
+            return datetime.fromtimestamp(seconds, timezone.utc)
+        if isinstance(value, str):
+            if value.isdecimal():
+                return _parse_exchange_time(int(value))
+            parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+            return parsed.astimezone(timezone.utc) if parsed.tzinfo else None
+    except (ValueError, OverflowError, OSError, TypeError):
+        return None
+    return None
+
+
+def _timestamp_quality(md, now):
+    # last_trade_time is a trade timestamp, not proof that bid/ask is current.
+    # Only an explicit quote-level timestamp is considered, never HTTP receipt time.
+    raw = md.get('quote_timestamp')
+    if raw is None:
+        return None, ['EXCHANGE_QUOTE_TIMESTAMP_UNVERIFIED']
+    ts = _parse_exchange_time(raw)
+    if ts is None:
+        return None, ['INVALID_EXCHANGE_QUOTE_TIMESTAMP']
+    reasons = []
+    if ts > now + timedelta(seconds=5):
+        reasons.append('EXCHANGE_TIMESTAMP_IN_FUTURE')
+    if now - ts > timedelta(seconds=60):
+        reasons.append('STALE_EXCHANGE_QUOTE')
+    ist = ts.astimezone(ZoneInfo('Asia/Kolkata'))
+    if ist.weekday() >= 5 or not (9 * 60 + 15 <= ist.hour * 60 + ist.minute <= 15 * 60 + 30):
+        reasons.append('OUTSIDE_NSE_SESSION')
+    # Broker REST quote_timestamp semantics not independently established.
+    reasons.append('QUOTE_TIMESTAMP_PROVENANCE_UNVERIFIED')
+    return ts.isoformat(), reasons
+
+
 def validate_chain_quote(rows, option_type, strike, expiry, *, observed_at=None):
     """Conservative validation: no exchange quote timestamp => no verified live quote."""
     if not isinstance(rows, list):
@@ -48,15 +94,16 @@ def validate_chain_quote(rows, option_type, strike, expiry, *, observed_at=None)
         reasons.append('NO_VOLUME')
     if oi is None or oi <= 0:
         reasons.append('NO_OPEN_INTEREST')
-    if expiry < datetime.now(timezone.utc).date():
+    now = observed_at or datetime.now(timezone.utc)
+    if expiry < now.astimezone(ZoneInfo('Asia/Kolkata')).date():
         reasons.append('EXPIRED_CONTRACT')
-    # A REST response receipt time is NOT an exchange quote timestamp.
-    reasons.append('EXCHANGE_QUOTE_TIMESTAMP_UNVERIFIED')
+    exchange_timestamp, timestamp_reasons = _timestamp_quality(md, now)
+    reasons.extend(timestamp_reasons)
     return {'quote_usable': False, 'quote_verified': False, 'reasons': reasons,
             'strike': strike, 'option_type': option_type, 'expiry': expiry.isoformat(),
             'bid': bid, 'ask': ask, 'spread_pct': round(spread, 3) if spread is not None else None,
             'volume': volume, 'open_interest': oi,
-            'received_at': (observed_at or datetime.now(timezone.utc)).isoformat(),
+            'received_at': now.isoformat(), 'exchange_timestamp': exchange_timestamp,
             'received_at_is_exchange_timestamp': False,
             'research_only': True, 'decision': 'NO_TRADE'}
 

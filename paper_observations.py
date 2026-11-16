@@ -44,7 +44,7 @@ async def observe_quote(option_type: Literal['CE','PE'], strike: float = Query(g
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
             (now.isoformat(), option_type, strike, expiry.isoformat(), result.get('bid'),
              result.get('ask'), result.get('spread_pct'), result.get('volume'),
-             result.get('open_interest'), None, 0, ','.join(result['reasons'])))
+             result.get('open_interest'), result.get('exchange_timestamp'), 0, ','.join(result['reasons'])))
         observation_id = cursor.lastrowid
     return {'observation_id': observation_id, **result,
             'paper_trade_created': False, 'automatic_paper_entry': False,
