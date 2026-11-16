@@ -45,11 +45,31 @@ def save_day(path, instrument, day, candles):
     return True
 
 
+def verified_closed_dates():
+    """Only operator-verified dates, no inferred NSE holiday calendar.
+
+    Example NST_VERIFIED_MARKET_CLOSED_DATES=2026-11-10,2026-12-25
+    """
+    raw = os.getenv('NST_VERIFIED_MARKET_CLOSED_DATES', '')
+    dates = set()
+    for item in raw.split(','):
+        item = item.strip()
+        if not item:
+            continue
+        try:
+            if datetime.strptime(item, '%Y-%m-%d').date().isoformat() == item:
+                dates.add(item)
+        except ValueError:
+            continue
+    return dates
+
+
 def session_dates(today, previous=4):
     dates = []
+    closed = verified_closed_dates()
     cursor = today - timedelta(days=1)
     while len(dates) < previous:
-        if cursor.weekday() < 5:
+        if cursor.weekday() < 5 and cursor.isoformat() not in closed:
             dates.append(cursor)
         cursor -= timedelta(days=1)
     return list(reversed(dates))
@@ -64,7 +84,7 @@ def combine_history(day_batches, intraday, now=None):
     flags = list(report['quality_flags'])
     for period in ('1', '5', '15'):
         entry = mtf['timeframes'][period]
-        entry['indicator_ready'] = {key: entry['analysis'].get(key) is not None for key in ('ema9','ema21','ema50','rsi14','macd_line')}
+        entry['indicator_ready'] = {key: entry['analysis'].get(key) is not None for key in ('ema9','ema21','ema50','rsi14','macd_line','macd_signal','macd_histogram','atr14')}
     return {'timeframes': mtf['timeframes'], 'quality': {k:v for k,v in report.items() if k != 'bars'},
             'quality_flags':flags, 'research_only':True,'decision':'NO_TRADE','signal_enabled':False,
             'independently_reconciled':False}
@@ -78,6 +98,13 @@ async def backfill(fetch, today=None, previous=4):
     path = db_path()
     history = []
     sessions = []
+    skipped_verified = []
+    cursor = today - timedelta(days=1)
+    closed = verified_closed_dates()
+    while cursor >= today - timedelta(days=16):
+        if cursor.weekday() < 5 and cursor.isoformat() in closed:
+            skipped_verified.append(cursor.isoformat())
+        cursor -= timedelta(days=1)
     async with _LOCK:
         for day in session_dates(today, previous):
             daystr = day.isoformat()
@@ -110,9 +137,11 @@ async def backfill(fetch, today=None, previous=4):
             intraday = []
     result = combine_history(history, intraday)
     result['sessions'] = sessions
+    result['verified_closed_dates_skipped'] = skipped_verified
     result['instrument_key'] = key
     result['persistence_enabled'] = bool(path)
     result['persistence_mode'] = 'sqlite_configured' if path else 'disabled'
+    result['persistence_durable'] = os.getenv('NST_HISTORY_STORAGE_DURABLE', '').lower() == 'true' if path else False
     result['history_sessions_complete'] = len(history)
     result['history_sessions_requested'] = previous
     result['backfill_complete'] = len(history) == previous and bool(intraday) and not result['quality_flags']

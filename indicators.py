@@ -53,18 +53,40 @@ def patterns(candles: list[dict[str, Any]]) -> list[str]:
     return found
 
 
+def macd_components(closes: list[float]):
+    """EMA(12)-EMA(26), signal EMA9 of available MACD values."""
+    if len(closes) < 26:
+        return None, None, None
+    e12, e26 = ema(closes, 12), ema(closes, 26)
+    lines = [a-b for a,b in zip(e12,e26) if a is not None and b is not None]
+    line = lines[-1]
+    signal = ema(lines, 9)[-1] if len(lines) >= 9 else None
+    return line, signal, (line-signal if signal is not None else None)
+
+
+def atr(candles: list[dict[str, Any]], period: int = 14):
+    """Wilder ATR; requires period+1 candles for prior-close true ranges."""
+    if len(candles) < period + 1:
+        return None
+    tr = []
+    for i in range(1, len(candles)):
+        curr, prev = candles[i], candles[i-1]
+        high, low, close = float(curr['high']), float(curr['low']), float(prev['close'])
+        tr.append(max(high-low, abs(high-close), abs(low-close)))
+    value = sum(tr[:period]) / period
+    for x in tr[period:]:
+        value = (value*(period-1)+x)/period
+    return value
+
+
 def analyze(candles: list[dict[str, Any]]) -> dict[str, Any]:
     closes = [float(x['close']) for x in candles]
     e9, e21, e50 = (ema(closes, p)[-1] if closes else None for p in (9, 21, 50))
     r = rsi(closes)
-    macd = None
-    if len(closes) >= 26:
-        e12 = ema(closes, 12)[-1]
-        e26 = ema(closes, 26)[-1]
-        if e12 is not None and e26 is not None:
-            macd = e12 - e26  # MACD line only, not signal/histogram
+    macd, signal, histogram = macd_components(closes)
+    a14 = atr(candles)
     return {'candle_count': len(closes), 'last_close': closes[-1] if closes else None,
             'ema9': e9, 'ema21': e21, 'ema50': e50, 'rsi14': r,
-            'macd_line': macd, 'patterns': patterns(candles),
+            'macd_line': macd, 'macd_signal': signal, 'macd_histogram': histogram, 'atr14': a14, 'patterns': patterns(candles),
             'decision': 'NO_TRADE', 'trading_ready': False,
             'reason': 'Initial research build: option premium, liquidity, expiry, and forward testing not validated.'}
