@@ -1,0 +1,2 @@
+# NST v0.3.10.9 — History Repair Diagnostics
+Adds explicit missing-session reporting and remediation categories to history readiness and continuity endpoints. No guessed holidays, no fabricated candles, no independent reconciliation claims. Existing safety: NO_TRADE, research-only, no automatic execution. Historical session 2026-11-10 remains unresolved until verified upstream or verified exchange calendar evidence. Durable persistence requires separately configured persistent disk and verification.

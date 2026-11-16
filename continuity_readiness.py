@@ -10,6 +10,7 @@ def summarize_continuity(backfilled, now=None):
     sessions=backfilled.get("sessions",[])
     completed=[s for s in sessions if s.get("status")=="COMPLETE"]
     flags=[]
+    missing_sessions=backfilled.get("missing_sessions",[s.get("date") for s in sessions if s.get("status")!="COMPLETE"])
     if not backfilled.get("backfill_complete"):
         flags.append("HISTORY_BACKFILL_INCOMPLETE")
     if backfilled.get("quality_flags"):
@@ -42,6 +43,7 @@ def summarize_continuity(backfilled, now=None):
     return {"instrument_key":backfilled.get("instrument_key"),"history_sessions_complete":backfilled.get("history_sessions_complete",0),
         "history_sessions_requested":backfilled.get("history_sessions_requested",0),"sessions":sessions,
         "verified_closed_dates_skipped":backfilled.get("verified_closed_dates_skipped",[]),
+        "missing_sessions":missing_sessions,"history_repair_status":backfilled.get("history_repair_status","ACTION_REQUIRED" if missing_sessions else "UNKNOWN"),
         "history_backfill_complete":bool(backfilled.get("backfill_complete")),"timeframes":tf,
         "readiness_flags":sorted(set(flags)),"indicator_continuity_ready":all(v["all_indicators_ready"] for v in tf.values()) and bool(backfilled.get("backfill_complete")) and not backfilled.get("quality_flags"),
         "signal_ready":False,"decision":"NO_TRADE","research_only":True,"automatic_trading":False,"automatic_paper_entry":False}

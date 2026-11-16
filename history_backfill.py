@@ -121,12 +121,13 @@ async def backfill(fetch, today=None, previous=4):
                         save_day(path, key, daystr, audit['bars'])
                 except Exception as exc:
                     # Don't conceal upstream errors; expose typed diagnostic, not secrets.
-                    sessions.append({'date':daystr,'status':'UNAVAILABLE','error_type':type(exc).__name__})
+                    sessions.append({'date':daystr,'status':'UNAVAILABLE','error_type':type(exc).__name__,'remediation':'CHECK_BROKER_HISTORICAL_ACCESS_OR_VERIFIED_MARKET_CALENDAR'})
                     continue
             audit = audit_candles(rows, 1)
             valid = len(audit['bars']) == 375 and not audit['quality_flags']
             sessions.append({'date':daystr,'status':'COMPLETE' if valid else 'INCOMPLETE',
-                             'count':len(audit['bars']),'source':source,'quality_flags':audit['quality_flags']})
+                             'count':len(audit['bars']),'source':source,'quality_flags':audit['quality_flags'],
+                             'remediation':None if valid else ('NO_CANDLES_RETURNED_VERIFY_TRADING_SESSION' if not rows else 'REVIEW_INCOMPLETE_OR_INVALID_SESSION')})
             if valid:
                 history.append(audit['bars'])
         try:
@@ -144,5 +145,7 @@ async def backfill(fetch, today=None, previous=4):
     result['persistence_durable'] = os.getenv('NST_HISTORY_STORAGE_DURABLE', '').lower() == 'true' if path else False
     result['history_sessions_complete'] = len(history)
     result['history_sessions_requested'] = previous
+    result['missing_sessions'] = [s['date'] for s in sessions if s.get('status') != 'COMPLETE' and s.get('date') != today.isoformat()]
+    result['history_repair_status'] = 'COMPLETE' if not result['missing_sessions'] else 'ACTION_REQUIRED'
     result['backfill_complete'] = len(history) == previous and bool(intraday) and not result['quality_flags']
     return result
