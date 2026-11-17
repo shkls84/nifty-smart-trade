@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.13')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.14')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,7 +43,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.13','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.14','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
@@ -287,6 +287,7 @@ async def history_recovery_gate(trading_date: date):
         'primary_error_type':r.get('primary_error_type'),
         'fallback_attempted':r.get('fallback_attempted',False),
         'fallback_status':r.get('fallback_status'),
+        'fallback_reason':r.get('fallback_reason'),
         'fallback_error_type':r.get('fallback_error_type'),
         'primary_error':r.get('primary_error'),
         'fallback_error':r.get('fallback_error')} for i,r in zip((1,5,15),sources)}

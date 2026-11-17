@@ -30,6 +30,10 @@ async def fetch_with_legacy(key, interval, day, parse, primary):
     """Only attempt V2 if V3 returned zero candles. Never merge feeds."""
     if primary['candles']:
         return {**primary, 'source': 'upstox_v3_historical', 'fallback_attempted': False}
+    if interval != 1:
+        return {**primary, 'source': 'upstox_v3_historical', 'fallback_attempted': False,
+                'fallback_status': 'NOT_SUPPORTED_FOR_INTERVAL',
+                'fallback_reason': 'UPSTOX_V2_SUPPORTS_ONLY_1MINUTE_30MINUTE_AND_HIGHER_PERIODS'}
     try:
         payload = await get_json(legacy_path(key, interval, day))
         rows = parse(payload)
