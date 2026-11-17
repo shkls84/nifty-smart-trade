@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.14')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.15')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,7 +43,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.14','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.15','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
@@ -252,6 +252,16 @@ async def history_recovery_gate(trading_date: date):
     import asyncio
     from history_recovery_gate import inspect_day
     from history_sources import fetch_with_legacy, safe_error
+    from nse_calendar_2026 import session_status
+    calendar = session_status(trading_date)
+    if calendar['status'] == 'VERIFIED_HOLIDAY':
+        return {'trading_date':trading_date.isoformat(), 'status':'VERIFIED_MARKET_HOLIDAY',
+                'market_calendar_verified':True, 'market_calendar':calendar,
+                'one_minute_count':0, 'one_minute_complete':False,
+                'broker_timeframes_reconciled':False, 'reconciliation':None,
+                'quality_flags':[], 'history_persisted':False, 'signal_ready':False,
+                'decision':'NO_TRADE','research_only':True,'automatic_trading':False,
+                'sources':{},'excluded_from_expected_trading_sessions':True}
     if trading_date >= datetime.now().astimezone(__import__('zoneinfo').ZoneInfo('Asia/Kolkata')).date():
         raise HTTPException(422, 'Choose a completed historical session date')
 
@@ -283,6 +293,7 @@ async def history_recovery_gate(trading_date: date):
                 'validation_error_type':type(exc).__name__,'market_calendar_verified':False,
                 'history_persisted':False,'signal_ready':False,'decision':'NO_TRADE',
                 'research_only':True,'automatic_trading':False}
+    result['market_calendar'] = calendar
     result['sources'] = {str(i): {'source':r['source'],
         'primary_error_type':r.get('primary_error_type'),
         'fallback_attempted':r.get('fallback_attempted',False),
