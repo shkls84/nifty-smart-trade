@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.15')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.16')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,7 +43,7 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.15','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.16','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
@@ -303,3 +303,62 @@ async def history_recovery_gate(trading_date: date):
         'primary_error':r.get('primary_error'),
         'fallback_error':r.get('fallback_error')} for i,r in zip((1,5,15),sources)}
     return result
+
+
+@app.get('/api/multi-session-continuity')
+async def multi_session_continuity():
+    """Read-only broker evidence for 11,12,13,16 November 2026; fail closed."""
+    import asyncio
+    from history_recovery_gate import inspect_day
+    from history_sources import fetch_with_legacy, safe_error
+    from nse_calendar_2026 import session_status
+    from history_backfill import db_path, load_day
+    days = (date(2026,11,11),date(2026,11,12),date(2026,11,13),date(2026,11,16))
+    key = os.getenv('NIFTY_INSTRUMENT_KEY', KEY)
+    async def one_day(day):
+        calendar = session_status(day)
+        if calendar['status'] != 'NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':
+            return {'trading_date':day.isoformat(),'status':'SESSION_NOT_VERIFIED',
+                    'market_calendar':calendar,'signal_ready':False}
+        async def get_interval(i):
+            err = None
+            try:
+                primary = await fetch_candles(i,day)
+            except Exception as exc:
+                err = safe_error(exc)
+                primary = {'instrument_key':key,'interval':i,'trading_date':day.isoformat(),
+                           'candles':[],'source':'upstox_v3_historical'}
+            result = await fetch_with_legacy(key,i,day.isoformat(),parse_candles,primary)
+            return result,err
+        results = await asyncio.gather(*(get_interval(i) for i in (1,5,15)),return_exceptions=True)
+        failures = {str(i):type(r).__name__ for i,r in zip((1,5,15),results) if isinstance(r,BaseException)}
+        if failures:
+            return {'trading_date':day.isoformat(),'status':'UNAVAILABLE',
+                    'source_errors':failures,'market_calendar':calendar,'signal_ready':False}
+        try:
+            evidence = inspect_day(day,*(r[0]['candles'] for r in results))
+        except Exception as exc:
+            return {'trading_date':day.isoformat(),'status':'VALIDATION_ERROR',
+                    'validation_error_type':type(exc).__name__,'signal_ready':False}
+        evidence['market_calendar'] = calendar
+        evidence['sources'] = {str(i):{'source':r[0].get('source'),
+            'count':len(r[0].get('candles',[])),
+            'fallback_status':r[0].get('fallback_status'),
+            'primary_error':r[1], 'fallback_error':r[0].get('fallback_error')}
+            for i,r in zip((1,5,15),results)}
+        try:
+            saved = load_day(db_path(),key,day.isoformat())
+            evidence['history_persisted'] = bool(saved is not None and saved == results[0][0]['candles'] and evidence['one_minute_complete'])
+        except Exception:
+            evidence['history_persisted'] = False
+        return evidence
+    sessions = await asyncio.gather(*(one_day(day) for day in days))
+    complete = all(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled') for s in sessions)
+    persisted = all(s.get('history_persisted') for s in sessions)
+    return {'version':'0.3.10.16','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
+            'session_count':len(sessions),'complete_and_reconciled_count':sum(bool(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled')) for s in sessions),
+            'all_sessions_reconciled':complete,'all_sessions_persisted':persisted,
+            'indicator_continuity_verified':False,
+            'indicator_continuity_note':'Cross-session indicator warm-up and continuity require separate verification',
+            'sessions':sessions,'signal_ready':False,'decision':'NO_TRADE',
+            'research_only':True,'automatic_trading':False}
