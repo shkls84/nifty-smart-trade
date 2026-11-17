@@ -1,0 +1,27 @@
+"""Bounded historical source fallback, no inferred holidays or synthetic bars."""
+from urllib.parse import quote
+from upstox import get_json
+
+
+def legacy_path(key, interval, day):
+    # Upstox historical candle v2 uses /{instrument}/{interval}/{to_date}/{from_date}.
+    return f'/v2/historical-candle/{quote(key, safe="")}/{interval}minute/{day}/{day}'
+
+
+async def fetch_with_legacy(key, interval, day, parse, primary):
+    """Only attempt V2 if V3 returned zero candles. Never merge feeds."""
+    if primary['candles']:
+        return {**primary, 'source': 'upstox_v3_historical', 'fallback_attempted': False}
+    try:
+        payload = await get_json(legacy_path(key, interval, day))
+        rows = parse(payload)
+        if rows:
+            return {**primary, 'candles': rows, 'source': 'upstox_v2_historical',
+                    'fallback_attempted': True, 'fallback_status': 'DATA_RETURNED'}
+        return {**primary, 'source': 'upstox_v3_historical',
+                'fallback_attempted': True, 'fallback_status': 'EMPTY'}
+    except Exception as exc:
+        # Do not expose upstream credentials or raw exception contents.
+        return {**primary, 'source': 'upstox_v3_historical',
+                'fallback_attempted': True, 'fallback_status': 'UNAVAILABLE',
+                'fallback_error_type': type(exc).__name__}

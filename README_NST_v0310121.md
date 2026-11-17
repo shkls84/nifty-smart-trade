@@ -1,0 +1,1 @@
+NST v0.3.10.12.1: fail-closed recovery endpoint; catches primary V3 failures, safely attempts V2 fallback, returns source error types instead of HTTP 500. No market holiday inferred, no trades enabled. Actual root cause requires Render logs.
