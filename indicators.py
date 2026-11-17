@@ -36,8 +36,11 @@ def patterns(candles: list[dict[str, Any]]) -> list[str]:
         return []
     last = candles[-1]
     o, h, l, c = (float(last[k]) for k in ('open', 'high', 'low', 'close'))
-    if h < max(o, c) or l > min(o, c) or h <= l:
+    if h < max(o, c) or l > min(o, c) or h < l:
         raise ValueError('Invalid OHLC candle')
+    # A legitimate unchanged-price candle has high == low. It is not a pattern.
+    if h == l:
+        return []
     found = []
     if abs(c - o) <= (h - l) * 0.1:
         found.append('DOJI')

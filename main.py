@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.17')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.18')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.17','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.18','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.3.10.17',
+            'openapi_version_matches': app.version == '0.3.10.18',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -340,7 +340,7 @@ async def multi_session_continuity():
             evidence = inspect_day(day,*(r[0]['candles'] for r in results))
         except Exception as exc:
             return {'trading_date':day.isoformat(),'status':'VALIDATION_ERROR',
-                    'validation_stage':'inspect_day', 'validation_error_type':type(exc).__name__,
+                    'validation_stage':getattr(exc,'stage','inspect_day'), 'validation_error_type':getattr(exc,'cause_type',type(exc).__name__),
                     'validation_error':safe_validation_error(exc),
                     'source_counts':{str(i):len(r[0].get('candles',[])) for i,r in zip((1,5,15),results)},
                     'market_calendar':calendar,'signal_ready':False,'decision':'NO_TRADE'}
@@ -362,7 +362,7 @@ async def multi_session_continuity():
     continuity = validate_indicator_continuity(sessions, continuity_inputs)
     complete = all(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled') for s in sessions)
     persisted = all(s.get('history_persisted') for s in sessions)
-    return {'version':'0.3.10.17','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
+    return {'version':'0.3.10.18','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
             'session_count':len(sessions),'complete_and_reconciled_count':sum(bool(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled')) for s in sessions),
             'all_sessions_reconciled':complete,'all_sessions_persisted':persisted,
             'indicator_continuity_verified':continuity['verified'],

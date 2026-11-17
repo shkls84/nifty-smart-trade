@@ -6,14 +6,29 @@ from history_reconciliation import compare_broker_timeframes
 
 IST = ZoneInfo('Asia/Kolkata')
 
+class SessionValidationError(ValueError):
+    def __init__(self, stage, cause):
+        self.stage = stage
+        self.cause_type = type(cause).__name__
+        super().__init__('SESSION_VALIDATION_FAILED')
+
 def inspect_day(day: date, one, five, fifteen):
     """Require a complete 375-bar 1m session and broker-timeframe agreement."""
-    audit = audit_candles(one, 1)
+    try:
+        audit = audit_candles(one, 1)
+    except ValueError as exc:
+        raise SessionValidationError('candle_quality_audit', exc) from exc
     bars = audit['bars']
     stamps = [x.get('timestamp') for x in bars]
-    in_day = all(datetime.fromisoformat(s.replace('Z', '+00:00')).astimezone(IST).date() == day for s in stamps)
+    try:
+        in_day = all(datetime.fromisoformat(s.replace('Z', '+00:00')).astimezone(IST).date() == day for s in stamps)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise SessionValidationError('timestamp_validation', exc) from exc
     complete = len(bars) == 375 and not audit['quality_flags'] and in_day and len(set(stamps)) == len(stamps)
-    reconciliation = compare_broker_timeframes(one, five, fifteen) if complete else None
+    try:
+        reconciliation = compare_broker_timeframes(one, five, fifteen) if complete else None
+    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise SessionValidationError('timeframe_reconciliation', exc) from exc
     match = bool(reconciliation and reconciliation['independently_reconciled'])
     flags = []
     if not one: flags.append('BROKER_RETURNED_NO_1M_CANDLES')
