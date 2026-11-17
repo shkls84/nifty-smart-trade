@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.12.1')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.13')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.12.1','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.13','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.3.10.12.1',
+            'openapi_version_matches': app.version == '0.3.10.13',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -251,7 +251,7 @@ async def history_recovery_gate(trading_date: date):
     """Fail-closed date-scoped historical recovery, never raise an upstream 500."""
     import asyncio
     from history_recovery_gate import inspect_day
-    from history_sources import fetch_with_legacy
+    from history_sources import fetch_with_legacy, safe_error
     if trading_date >= datetime.now().astimezone(__import__('zoneinfo').ZoneInfo('Asia/Kolkata')).date():
         raise HTTPException(422, 'Choose a completed historical session date')
 
@@ -261,12 +261,13 @@ async def history_recovery_gate(trading_date: date):
         try:
             primary = await fetch_candles(i, trading_date)
         except Exception as exc:
-            primary_error = type(exc).__name__
+            primary_error = safe_error(exc)
             primary = {'instrument_key':key, 'interval':i, 'trading_date':trading_date.isoformat(),
                        'candles':[], 'source':'upstox_v3_historical'}
         result = await fetch_with_legacy(key, i, trading_date.isoformat(), parse_candles, primary)
         if primary_error:
-            result['primary_error_type'] = primary_error
+            result['primary_error_type'] = primary_error['error_type']
+            result['primary_error'] = primary_error
         return result
 
     sources = await asyncio.gather(*(recover_interval(i) for i in (1,5,15)), return_exceptions=True)
@@ -286,5 +287,7 @@ async def history_recovery_gate(trading_date: date):
         'primary_error_type':r.get('primary_error_type'),
         'fallback_attempted':r.get('fallback_attempted',False),
         'fallback_status':r.get('fallback_status'),
-        'fallback_error_type':r.get('fallback_error_type')} for i,r in zip((1,5,15),sources)}
+        'fallback_error_type':r.get('fallback_error_type'),
+        'primary_error':r.get('primary_error'),
+        'fallback_error':r.get('fallback_error')} for i,r in zip((1,5,15),sources)}
     return result

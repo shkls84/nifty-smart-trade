@@ -1,6 +1,24 @@
 """Bounded historical source fallback, no inferred holidays or synthetic bars."""
 from urllib.parse import quote
 from upstox import get_json
+from fastapi import HTTPException
+
+
+def safe_error(exc):
+    """Only allowlisted upstream diagnostics; never expose token, URL or body."""
+    result = {"error_type": type(exc).__name__}
+    if isinstance(exc, HTTPException):
+        result["http_status"] = exc.status_code
+        detail = exc.detail
+        if isinstance(detail, dict):
+            for key in ("code", "upstream_http_status", "retry_after_seconds"):
+                value = detail.get(key)
+                if key == "code" and isinstance(value, str) and value in ("UPSTREAM_ERROR", "UPSTREAM_RATE_LIMIT", "UPSTREAM_COOLDOWN"):
+                    result[key] = value
+                elif key != "code" and isinstance(value, int):
+                    result[key] = value
+    return result
+
 
 
 def legacy_path(key, interval, day):
@@ -24,4 +42,5 @@ async def fetch_with_legacy(key, interval, day, parse, primary):
         # Do not expose upstream credentials or raw exception contents.
         return {**primary, 'source': 'upstox_v3_historical',
                 'fallback_attempted': True, 'fallback_status': 'UNAVAILABLE',
-                'fallback_error_type': type(exc).__name__}
+                'fallback_error_type': type(exc).__name__,
+                'fallback_error': safe_error(exc)}
