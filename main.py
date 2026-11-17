@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.18')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.19')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.18','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.19','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.3.10.18',
+            'openapi_version_matches': app.version == '0.3.10.19',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -362,10 +362,58 @@ async def multi_session_continuity():
     continuity = validate_indicator_continuity(sessions, continuity_inputs)
     complete = all(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled') for s in sessions)
     persisted = all(s.get('history_persisted') for s in sessions)
-    return {'version':'0.3.10.18','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
+    return {'version':'0.3.10.19','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
             'session_count':len(sessions),'complete_and_reconciled_count':sum(bool(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled')) for s in sessions),
             'all_sessions_reconciled':complete,'all_sessions_persisted':persisted,
             'indicator_continuity_verified':continuity['verified'],
             'indicator_continuity':continuity,
             'sessions':sessions,'signal_ready':False,'decision':'NO_TRADE',
             'research_only':True,'automatic_trading':False}
+
+
+@app.post('/api/history-persistence/sync')
+async def history_persistence_sync():
+    """Explicit write, validated broker sessions only; no signal/order activation."""
+    from history_backfill import db_path, save_day, load_day
+    from history_recovery_gate import inspect_day
+    from history_sources import fetch_with_legacy
+    from nse_calendar_2026 import session_status
+    import asyncio
+    path = db_path()
+    base = {'version':'0.3.10.19','research_only':True,'automatic_trading':False,
+            'signal_ready':False,'decision':'NO_TRADE','persistence_durable_verified':False}
+    if not path:
+        return {**base,'status':'NOT_CONFIGURED','reason':'NST_HISTORY_DB_PATH_NOT_SET',
+                'note':'Configure persistent disk before using this endpoint'}
+    key = os.getenv('NIFTY_INSTRUMENT_KEY',KEY)
+    days = (date(2026,11,11),date(2026,11,12),date(2026,11,13),date(2026,11,16))
+    entries=[]
+    for day in days:
+        entry={'trading_date':day.isoformat(),'persisted':False,'readback_verified':False}
+        try:
+            if session_status(day)['status'] != 'NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':
+                entry['status']='CALENDAR_NOT_ELIGIBLE';entries.append(entry);continue
+            async def fetch(i):
+                try:
+                    primary=await fetch_candles(i,day)
+                except Exception:
+                    primary={'instrument_key':key,'interval':i,'trading_date':day.isoformat(),
+                             'candles':[],'source':'upstox_v3_historical'}
+                return await fetch_with_legacy(key,i,day.isoformat(),parse_candles,primary)
+            sources=await asyncio.gather(*(fetch(i) for i in (1,5,15)))
+            evidence=inspect_day(day,*(r['candles'] for r in sources))
+            if not (evidence['one_minute_complete'] and evidence['broker_timeframes_reconciled']):
+                entry['status']='VALIDATION_FAILED';entries.append(entry);continue
+            candles=sources[0]['candles']
+            if not save_day(path,key,day.isoformat(),candles):
+                entry['status']='WRITE_FAILED';entries.append(entry);continue
+            entry['persisted']=True
+            entry['readback_verified']=(load_day(path,key,day.isoformat())==candles)
+            entry['status']='READBACK_VERIFIED' if entry['readback_verified'] else 'READBACK_MISMATCH'
+        except Exception as exc:
+            entry['status']='ERROR';entry['error_type']=type(exc).__name__
+        entries.append(entry)
+    verified=all(x['readback_verified'] for x in entries)
+    return {**base,'status':'READBACK_VERIFIED' if verified else 'ACTION_REQUIRED',
+            'all_sessions_persisted':verified,'sessions':entries,
+            'note':'Same-process readback does not establish restart or Render disk durability'}
