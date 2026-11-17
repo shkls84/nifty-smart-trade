@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.10')
+app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.11')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.10','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.3.10.11','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.3.10.10',
+            'openapi_version_matches': app.version == '0.3.10.11',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -244,3 +244,19 @@ async def historical_reconciliation(trading_date: date | None = None):
                 'decision':'NO_TRADE','signal_ready':False,'research_only':True}
     return {'instrument_key':one['instrument_key'],'trading_date':str(trading_date) if trading_date else None,
             **compare_broker_timeframes(one['candles'],five['candles'],fifteen['candles'])}
+
+
+@app.get('/api/history-recovery-gate')
+async def history_recovery_gate(trading_date: date):
+    """Explicit historical date check; no inferred holidays or signal activation."""
+    import asyncio
+    from history_recovery_gate import inspect_day
+    if trading_date >= datetime.now().astimezone(__import__('zoneinfo').ZoneInfo('Asia/Kolkata')).date():
+        raise HTTPException(422, 'Choose a completed historical session date')
+    sources = await asyncio.gather(*(fetch_candles(i, trading_date) for i in (1,5,15)), return_exceptions=True)
+    errors = {str(i):type(r).__name__ for i,r in zip((1,5,15),sources) if isinstance(r,BaseException)}
+    if errors:
+        return {'trading_date':trading_date.isoformat(),'status':'UNAVAILABLE',
+                'source_errors':errors,'market_calendar_verified':False,
+                'signal_ready':False,'decision':'NO_TRADE','research_only':True,'automatic_trading':False}
+    return inspect_day(trading_date, *(r['candles'] for r in sources))
