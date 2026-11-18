@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev6')
+app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-integrated1')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -37,17 +37,31 @@ async def on_shutdown():
     await stop_stream()
 KEY = 'NSE_INDEX|Nifty 50'
 
+def recent_completed_sessions(today=None, count=4):
+    """Last completed eligible weekdays in exchange local time, excluding today.
+
+    Calendar exclusions are only verified closed days. A date's actual broker
+    session must still be validated from returned candles before acceptance.
+    """
+    from zoneinfo import ZoneInfo
+    from history_backfill import session_dates
+    from nse_calendar_2026 import session_status
+    today = today or datetime.now(ZoneInfo('Asia/Kolkata')).date()
+    candidates = session_dates(today, max(count + 12, 20))
+    eligible = [d for d in candidates if session_status(d)['status'] == 'NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED']
+    return tuple(eligible[-count:])
+
 @app.get('/', response_class=HTMLResponse)
 def home():
     return Path(__file__).with_name('dashboard.html').read_text(encoding='utf-8')
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.4.0-dev6','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.4.0-integrated1','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.4.0-dev6',
+            'openapi_version_matches': app.version == '0.4.0-integrated1',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -277,7 +291,7 @@ async def auto_trade_plan():
     """
     diagnostic = await manual_signal_diagnostics()
     return {
-        'version': '0.4.0-dev6', 'research_only': True,
+        'version': '0.4.0-integrated1', 'research_only': True,
         'decision': 'NO_TRADE', 'signal_ready': False,
         'candidate_side': diagnostic.get('candidate_side'),
         'observed_strike': diagnostic.get('strike'),
@@ -301,7 +315,7 @@ async def signal_readiness_audit():
         evidence = await multi_session_continuity()
     except Exception as exc:
         # Do not expose broker credentials or exception messages.
-        return {'version': '0.4.0-dev6', 'research_only': True,
+        return {'version': '0.4.0-integrated1', 'research_only': True,
                 'decision': 'NO_TRADE', 'signal_ready': False,
                 'status': 'EVIDENCE_UNAVAILABLE',
                 'error_type': type(exc).__name__,
@@ -319,11 +333,12 @@ async def signal_readiness_audit():
         blockers.append('DURABLE_HISTORY_NOT_VERIFIED')
     blockers.extend(['OPTION_QUOTE_FRESHNESS_UNVERIFIED',
                      'LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING'])
-    return {'version': '0.4.0-dev6', 'research_only': True,
+    return {'version': '0.4.0-integrated1', 'research_only': True,
             'decision': 'NO_TRADE', 'signal_ready': False,
             'status': 'HISTORY_EVIDENCE_VERIFIED' if reconciled and continuity else 'ACTION_REQUIRED',
             'history': {
                 'sessions_checked': evidence.get('session_count'),
+                'session_dates': evidence.get('session_dates', []),
                 'sessions_reconciled': evidence.get('complete_and_reconciled_count'),
                 'independent_reconciliation_verified': reconciled,
                 'indicator_continuity_verified': continuity,
@@ -421,14 +436,14 @@ async def history_recovery_gate(trading_date: date):
 
 @app.get('/api/multi-session-continuity')
 async def multi_session_continuity():
-    """Read-only broker evidence for 11,12,13,16 November 2026; fail closed."""
+    """Read-only broker evidence for last four completed eligible sessions; fail closed."""
     import asyncio
     from history_recovery_gate import inspect_day
     from history_sources import fetch_with_legacy, safe_error
     from nse_calendar_2026 import session_status
     from history_backfill import db_path, load_day
     from continuity_validation import validate_indicator_continuity, safe_validation_error
-    days = (date(2026,11,11),date(2026,11,12),date(2026,11,13),date(2026,11,16))
+    days = recent_completed_sessions()
     key = os.getenv('NIFTY_INSTRUMENT_KEY', KEY)
     async def one_day(day):
         calendar = session_status(day)
@@ -477,7 +492,7 @@ async def multi_session_continuity():
     complete = all(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled') for s in sessions)
     persisted = all(s.get('history_persisted') for s in sessions)
     return {'version':'0.4.0-dev4','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
-            'session_count':len(sessions),'complete_and_reconciled_count':sum(bool(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled')) for s in sessions),
+            'session_dates':[d.isoformat() for d in days],'session_count':len(sessions),'complete_and_reconciled_count':sum(bool(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled')) for s in sessions),
             'all_sessions_reconciled':complete,'all_sessions_persisted':persisted,
             'indicator_continuity_verified':continuity['verified'],
             'indicator_continuity':continuity,
@@ -500,7 +515,7 @@ async def history_persistence_sync():
         return {**base,'status':'NOT_CONFIGURED','reason':'NST_HISTORY_DB_PATH_NOT_SET',
                 'note':'Configure persistent disk before using this endpoint'}
     key = os.getenv('NIFTY_INSTRUMENT_KEY',KEY)
-    days = (date(2026,11,11),date(2026,11,12),date(2026,11,13),date(2026,11,16))
+    days = recent_completed_sessions()
     entries=[]
     for day in days:
         entry={'trading_date':day.isoformat(),'persisted':False,'readback_verified':False}
@@ -548,7 +563,7 @@ async def supabase_history_sync():
                 'reason':'NST_SUPABASE_URL_OR_SERVICE_ROLE_KEY_NOT_SET'}
     key=os.getenv('NIFTY_INSTRUMENT_KEY',KEY)
     entries=[]
-    for day in (date(2026,11,11),date(2026,11,12),date(2026,11,13),date(2026,11,16)):
+    for day in recent_completed_sessions():
         entry={'trading_date':day.isoformat(),'readback_verified':False}
         try:
             if session_status(day)['status'] != 'NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':
