@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev3')
+app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev4')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.4.0-dev3','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.4.0-dev4','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.4.0-dev3',
+            'openapi_version_matches': app.version == '0.4.0-dev4',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -189,8 +189,41 @@ async def history_readiness(previous_sessions:int=Query(4,ge=1,le=5)):
             'independently_reconciled':False,'research_only':True,
             'decision':'NO_TRADE','signal_enabled':False}
 
+def _valid_expiries(rows, today):
+    """Only trust broker-listed, non-expired option-contract dates."""
+    if not isinstance(rows, list):
+        raise HTTPException(502, 'Unexpected broker option-contract format')
+    dates = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            expiry = date.fromisoformat(str(row.get('expiry') or row.get('expiry_date')))
+        except (TypeError, ValueError):
+            continue
+        if expiry >= today:
+            dates.add(expiry)
+    return sorted(dates)
+
+@app.get('/api/available-expiries')
+async def available_expiries():
+    """Broker contract discovery; never estimate expiry using a weekday rule."""
+    key = os.getenv('NIFTY_INSTRUMENT_KEY', KEY)
+    payload = await get_json('/v2/option/contract', {'instrument_key': key})
+    expiries = _valid_expiries(payload.get('data'), datetime.now(timezone(timedelta(hours=5,minutes=30))).date())
+    return {'expiries': [d.isoformat() for d in expiries],
+            'selected_expiry': expiries[0].isoformat() if expiries else None,
+            'source': 'upstox_option_contracts', 'research_only': True}
+
+
+def _reject_expired_expiry(expiry):
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+    if expiry < today:
+        raise HTTPException(400, 'Expired option expiry is not valid for live diagnostics')
+
 @app.get('/api/option-chain')
 async def option_chain(expiry_date:date):
+    _reject_expired_expiry(expiry_date)
     return await get_json('/v2/option/chain',{'instrument_key':os.getenv('NIFTY_INSTRUMENT_KEY',KEY),'expiry_date':expiry_date.isoformat()})
 
 def summarize_chain(rows):
@@ -220,18 +253,25 @@ def summarize_chain(rows):
             'warnings':['Quotes may be stale outside trading hours','Aggregate PCR is not a directional signal']}
 
 @app.get('/api/manual-signal-diagnostics')
-async def manual_signal_diagnostics(expiry_date: date):
+async def manual_signal_diagnostics(expiry_date: date | None = None):
     """Broker-fed read-only diagnostic; never authorizes an order."""
     from manual_signal_engine import assess
+    if expiry_date is None:
+        discovered = await available_expiries()
+        if not discovered['selected_expiry']:
+            raise HTTPException(503, 'No valid broker-listed option expiry available')
+        expiry_date = date.fromisoformat(discovered['selected_expiry'])
+    _reject_expired_expiry(expiry_date)
     payload = await fetch_candles(1)
     mtf = build_timeframes(completed_candles(payload['candles'], 1))
     chain = await option_chain(expiry_date)
     result = assess(mtf, chain.get('data'), expiry_date)
-    result['version'] = '0.4.0-dev3'
+    result['version'] = '0.4.0-dev4'
     return result
 
 @app.get('/api/option-diagnostics')
 async def option_diagnostics(expiry_date:date):
+    _reject_expired_expiry(expiry_date)
     payload=await option_chain(expiry_date)
     return {'expiry_date':expiry_date.isoformat(),'mode':'research_only','decision':'NO_TRADE',**summarize_chain(payload.get('data'))}
 
@@ -373,7 +413,7 @@ async def multi_session_continuity():
     continuity = validate_indicator_continuity(sessions, continuity_inputs)
     complete = all(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled') for s in sessions)
     persisted = all(s.get('history_persisted') for s in sessions)
-    return {'version':'0.4.0-dev3','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
+    return {'version':'0.4.0-dev4','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
             'session_count':len(sessions),'complete_and_reconciled_count':sum(bool(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled')) for s in sessions),
             'all_sessions_reconciled':complete,'all_sessions_persisted':persisted,
             'indicator_continuity_verified':continuity['verified'],
@@ -391,7 +431,7 @@ async def history_persistence_sync():
     from nse_calendar_2026 import session_status
     import asyncio
     path = db_path()
-    base = {'version':'0.4.0-dev3','research_only':True,'automatic_trading':False,
+    base = {'version':'0.4.0-dev4','research_only':True,'automatic_trading':False,
             'signal_ready':False,'decision':'NO_TRADE','persistence_durable_verified':False}
     if not path:
         return {**base,'status':'NOT_CONFIGURED','reason':'NST_HISTORY_DB_PATH_NOT_SET',
@@ -438,7 +478,7 @@ async def supabase_history_sync():
     from history_sources import fetch_with_legacy
     from nse_calendar_2026 import session_status
     import asyncio
-    base = {'version':'0.4.0-dev3','research_only':True,'automatic_trading':False,
+    base = {'version':'0.4.0-dev4','research_only':True,'automatic_trading':False,
             'signal_ready':False,'decision':'NO_TRADE','durability_after_restart_verified':False}
     if config() is None:
         return {**base,'status':'NOT_CONFIGURED',

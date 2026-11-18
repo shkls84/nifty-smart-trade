@@ -1,0 +1,1 @@
+NST v0.4.0-dev4: broker-derived auto expiry, expired-expiry rejection, optional-expiry manual signal diagnostics, and 60-second market-hours read-only auto diagnostics. Existing NO_TRADE certification gate unchanged. No automatic executable entry/SL/targets. Verify Upstox option-contract endpoint and test on Render before trusting. Manual expiry remains selectable.
