@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-integrated2')
+app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-integrated3')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -57,11 +57,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.4.0-integrated2','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.4.0-integrated3','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.4.0-integrated2',
+            'openapi_version_matches': app.version == '0.4.0-integrated3',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -291,7 +291,7 @@ async def auto_trade_plan():
     """
     diagnostic = await manual_signal_diagnostics()
     return {
-        'version': '0.4.0-integrated2', 'research_only': True,
+        'version': '0.4.0-integrated3', 'research_only': True,
         'decision': 'NO_TRADE', 'signal_ready': False,
         'candidate_side': diagnostic.get('candidate_side'),
         'observed_strike': diagnostic.get('strike'),
@@ -304,14 +304,34 @@ async def auto_trade_plan():
         'parameters': diagnostic.get('parameters', {}),
     }
 
+def _safe_broker_error(exc):
+    """Expose bounded upstream diagnostics, never exception strings or credentials."""
+    if isinstance(exc, HTTPException):
+        detail = exc.detail
+        if isinstance(detail, dict):
+            code = detail.get('code')
+            upstream_status = detail.get('upstream_http_status')
+            retry_after = detail.get('retry_after_seconds')
+        else:
+            code, upstream_status, retry_after = None, None, None
+        if not isinstance(code, str) or code not in {
+            'UPSTREAM_COOLDOWN', 'UPSTREAM_RATE_LIMIT', 'UPSTREAM_ERROR'}:
+            code = 'BROKER_REQUEST_UNAVAILABLE'
+        result = {'error_type': 'HTTPException', 'http_status': exc.status_code,
+                  'broker_error_code': code}
+        if isinstance(upstream_status, int) and 400 <= upstream_status <= 599:
+            result['upstream_http_status'] = upstream_status
+        if isinstance(retry_after, int) and 0 < retry_after <= 900:
+            result['retry_after_seconds'] = retry_after
+        return result
+    return {'error_type': type(exc).__name__, 'broker_error_code': 'UNEXPECTED_DIAGNOSTIC_ERROR'}
+
+
 @app.get('/api/option-quote-readiness')
 async def option_quote_readiness():
-    """Inspect the observed candidate's broker quote without authorizing a trade.
-
-    Explicitly distinguishes a missing candidate from a missing exchange timestamp.
-    Never promotes a REST receipt timestamp to an exchange quote timestamp.
-    """
+    """Read-only diagnostic with explicit failing stage and safe broker error details."""
     from paper_quotes import validate_chain_quote
+    stage = 'candidate_observation'
     try:
         diagnostic = await manual_signal_diagnostics()
         side = diagnostic.get('candidate_side')
@@ -319,20 +339,25 @@ async def option_quote_readiness():
         expiry_value = diagnostic.get('expiry')
         if side not in ('CE', 'PE') or not isinstance(strike, (int, float)) or not expiry_value:
             return {'version': app.version, 'research_only': True, 'decision': 'NO_TRADE',
-                    'quote_verified': False, 'candidate_side': side, 'observed_strike': strike,
+                    'quote_verified': False, 'stage': 'candidate_selection',
+                    'candidate_side': side, 'observed_strike': strike,
                     'expiry': expiry_value, 'blockers': ['NO_VALIDATED_OPTION_CANDIDATE'],
                     'signal_blockers': diagnostic.get('blockers', [])}
         expiry_date = date.fromisoformat(str(expiry_value))
+        stage = 'option_chain_fetch'
         chain = await option_chain(expiry_date)
+        stage = 'quote_validation'
         quote = validate_chain_quote(chain.get('data'), side, strike, expiry_date)
         return {'version': app.version, 'research_only': True, 'decision': 'NO_TRADE',
-                'quote_verified': False, 'candidate_side': side, 'observed_strike': strike,
+                'quote_verified': False, 'stage': 'quote_validation',
+                'candidate_side': side, 'observed_strike': strike,
                 'expiry': expiry_value, 'quote': quote,
                 'blockers': quote.get('reasons', []) + ['LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING'],
                 'signal_blockers': diagnostic.get('blockers', [])}
     except Exception as exc:
         return {'version': app.version, 'research_only': True, 'decision': 'NO_TRADE',
-                'quote_verified': False, 'error_type': type(exc).__name__,
+                'quote_verified': False, 'stage': stage,
+                **_safe_broker_error(exc),
                 'blockers': ['BROKER_OPTION_QUOTE_EVIDENCE_UNAVAILABLE',
                              'LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING']}
 
@@ -347,7 +372,7 @@ async def signal_readiness_audit():
         evidence = await multi_session_continuity()
     except Exception as exc:
         # Do not expose broker credentials or exception messages.
-        return {'version': '0.4.0-integrated2', 'research_only': True,
+        return {'version': '0.4.0-integrated3', 'research_only': True,
                 'decision': 'NO_TRADE', 'signal_ready': False,
                 'status': 'EVIDENCE_UNAVAILABLE',
                 'error_type': type(exc).__name__,
@@ -365,7 +390,7 @@ async def signal_readiness_audit():
         blockers.append('DURABLE_HISTORY_NOT_VERIFIED')
     blockers.extend(['OPTION_QUOTE_FRESHNESS_UNVERIFIED',
                      'LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING'])
-    return {'version': '0.4.0-integrated2', 'research_only': True,
+    return {'version': '0.4.0-integrated3', 'research_only': True,
             'decision': 'NO_TRADE', 'signal_ready': False,
             'status': 'HISTORY_EVIDENCE_VERIFIED' if reconciled and continuity else 'ACTION_REQUIRED',
             'history': {

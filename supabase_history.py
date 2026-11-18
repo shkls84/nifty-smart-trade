@@ -45,3 +45,30 @@ async def save_and_verify(instrument, day, candles):
                     'readback_verified':valid,'candle_count':len(candles)}
     except (httpx.HTTPError,ValueError,TypeError) as exc:
         return {'status':'STORAGE_ERROR','error_type':type(exc).__name__,'readback_verified':False}
+
+async def verify_existing(instrument, day, candles):
+    """Read-only exact checksum/content verification of previously persisted broker candles."""
+    settings = config()
+    if settings is None:
+        return {'status': 'NOT_CONFIGURED', 'readback_verified': False}
+    url, key = settings
+    if not isinstance(candles, list) or not candles:
+        return {'status': 'INVALID_EXPECTED_CANDLES', 'readback_verified': False}
+    checksum = digest(candles)
+    headers = {'apikey': key, 'Authorization': f'Bearer {key}'}
+    params = {'instrument_key': f'eq.{instrument}', 'trading_date': f'eq.{day}',
+              'timeframe_minutes': 'eq.1', 'select': 'candle_count,sha256,candles', 'limit': '1'}
+    try:
+        async with httpx.AsyncClient(timeout=25) as client:
+            response = await client.get(f'{url}/rest/v1/{TABLE}', headers=headers, params=params)
+        if response.status_code != 200:
+            return {'status': 'READ_REJECTED', 'upstream_http_status': response.status_code,
+                    'readback_verified': False}
+        rows = response.json()
+        valid = (isinstance(rows, list) and len(rows) == 1 and
+                 rows[0].get('candle_count') == len(candles) and
+                 rows[0].get('sha256') == checksum and rows[0].get('candles') == candles)
+        return {'status': 'READBACK_VERIFIED' if valid else 'READBACK_MISMATCH',
+                'readback_verified': valid, 'candle_count': len(candles)}
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
+        return {'status': 'STORAGE_ERROR', 'error_type': type(exc).__name__, 'readback_verified': False}
