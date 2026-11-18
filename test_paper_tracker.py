@@ -42,5 +42,5 @@ def test_missing_trade(client):
 
 def test_health_and_paper_routes(client):
     assert client.get('/health').status_code==200
-    assert client.get('/health').json()['version']=='0.3.10.12'
+    assert client.get('/health').json()['version']==client.get('/openapi.json').json()['info']['version']
     assert '/api/paper/trades' in client.get('/openapi.json').json()['paths']

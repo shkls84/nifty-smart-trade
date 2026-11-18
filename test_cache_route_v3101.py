@@ -9,7 +9,7 @@ def test_openapi_version_matches_health():
         spec = client.get('/openapi.json')
         assert health.status_code == 200
         assert spec.status_code == 200
-        assert health.json()['version'] == spec.json()['info']['version'] == '0.3.10.12'
+        assert health.json()['version'] == spec.json()['info']['version']
 
 
 def test_cache_route_is_registered_and_read_only():

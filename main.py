@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.3.10.19')
+app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev3')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.3.10.19','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.4.0-dev3','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.3.10.19',
+            'openapi_version_matches': app.version == '0.4.0-dev3',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -219,6 +219,17 @@ def summarize_chain(rows):
             'total_call_oi':call_oi,'total_put_oi':put_oi,'aggregate_pcr':round(put_oi/call_oi,3) if call_oi>0 else None,
             'warnings':['Quotes may be stale outside trading hours','Aggregate PCR is not a directional signal']}
 
+@app.get('/api/manual-signal-diagnostics')
+async def manual_signal_diagnostics(expiry_date: date):
+    """Broker-fed read-only diagnostic; never authorizes an order."""
+    from manual_signal_engine import assess
+    payload = await fetch_candles(1)
+    mtf = build_timeframes(completed_candles(payload['candles'], 1))
+    chain = await option_chain(expiry_date)
+    result = assess(mtf, chain.get('data'), expiry_date)
+    result['version'] = '0.4.0-dev3'
+    return result
+
 @app.get('/api/option-diagnostics')
 async def option_diagnostics(expiry_date:date):
     payload=await option_chain(expiry_date)
@@ -362,7 +373,7 @@ async def multi_session_continuity():
     continuity = validate_indicator_continuity(sessions, continuity_inputs)
     complete = all(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled') for s in sessions)
     persisted = all(s.get('history_persisted') for s in sessions)
-    return {'version':'0.3.10.19','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
+    return {'version':'0.4.0-dev3','status':'SESSIONS_RECONCILED' if complete else 'ACTION_REQUIRED',
             'session_count':len(sessions),'complete_and_reconciled_count':sum(bool(s.get('one_minute_complete') and s.get('broker_timeframes_reconciled')) for s in sessions),
             'all_sessions_reconciled':complete,'all_sessions_persisted':persisted,
             'indicator_continuity_verified':continuity['verified'],
@@ -380,7 +391,7 @@ async def history_persistence_sync():
     from nse_calendar_2026 import session_status
     import asyncio
     path = db_path()
-    base = {'version':'0.3.10.19','research_only':True,'automatic_trading':False,
+    base = {'version':'0.4.0-dev3','research_only':True,'automatic_trading':False,
             'signal_ready':False,'decision':'NO_TRADE','persistence_durable_verified':False}
     if not path:
         return {**base,'status':'NOT_CONFIGURED','reason':'NST_HISTORY_DB_PATH_NOT_SET',
@@ -417,3 +428,48 @@ async def history_persistence_sync():
     return {**base,'status':'READBACK_VERIFIED' if verified else 'ACTION_REQUIRED',
             'all_sessions_persisted':verified,'sessions':entries,
             'note':'Same-process readback does not establish restart or Render disk durability'}
+
+
+@app.post('/api/supabase-history/sync')
+async def supabase_history_sync():
+    """Explicit broker-validated history sync; never enables trading."""
+    from supabase_history import config, save_and_verify
+    from history_recovery_gate import inspect_day
+    from history_sources import fetch_with_legacy
+    from nse_calendar_2026 import session_status
+    import asyncio
+    base = {'version':'0.4.0-dev3','research_only':True,'automatic_trading':False,
+            'signal_ready':False,'decision':'NO_TRADE','durability_after_restart_verified':False}
+    if config() is None:
+        return {**base,'status':'NOT_CONFIGURED',
+                'reason':'NST_SUPABASE_URL_OR_SERVICE_ROLE_KEY_NOT_SET'}
+    key=os.getenv('NIFTY_INSTRUMENT_KEY',KEY)
+    entries=[]
+    for day in (date(2026,11,11),date(2026,11,12),date(2026,11,13),date(2026,11,16)):
+        entry={'trading_date':day.isoformat(),'readback_verified':False}
+        try:
+            if session_status(day)['status'] != 'NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':
+                entry['status']='CALENDAR_NOT_ELIGIBLE'
+                entries.append(entry)
+                continue
+            async def get_interval(i):
+                try:
+                    primary=await fetch_candles(i,day)
+                except Exception:
+                    primary={'instrument_key':key,'interval':i,'trading_date':day.isoformat(),
+                             'candles':[],'source':'upstox_v3_historical'}
+                return await fetch_with_legacy(key,i,day.isoformat(),parse_candles,primary)
+            sources=await asyncio.gather(*(get_interval(i) for i in (1,5,15)))
+            evidence=inspect_day(day,*(r['candles'] for r in sources))
+            if not (evidence['one_minute_complete'] and evidence['broker_timeframes_reconciled']):
+                entry['status']='VALIDATION_FAILED'
+            else:
+                entry.update(await save_and_verify(key,day.isoformat(),sources[0]['candles']))
+        except Exception as exc:
+            entry['status']='ERROR'
+            entry['error_type']=type(exc).__name__
+        entries.append(entry)
+    verified=all(e['readback_verified'] for e in entries)
+    return {**base,'status':'READBACK_VERIFIED' if verified else 'ACTION_REQUIRED',
+            'all_sessions_readback_verified':verified,'sessions':entries,
+            'note':'Readback is not a restart durability test; signal engine not certified'}
