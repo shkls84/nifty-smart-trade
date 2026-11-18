@@ -404,6 +404,26 @@ async def signal_readiness_audit():
             'explanation': 'Historical checks are separate from live option quote and end-to-end signal certification. No trade authorized.'}
 
 
+@app.get('/api/combined-readiness')
+async def combined_readiness():
+    """On-demand merged historical and candidate diagnostics; never a trade signal.
+
+    This endpoint performs historical broker calls and must not be polled every minute.
+    """
+    from readiness_merge import merge_readiness
+    try:
+        plan = await auto_trade_plan()
+    except Exception as exc:
+        plan = {'version': app.version, 'research_only': True,
+                'decision': 'NO_TRADE', 'signal_ready': False,
+                'blockers': ['CANDIDATE_OBSERVATION_UNAVAILABLE'],
+                **_safe_broker_error(exc)}
+    audit = await signal_readiness_audit()
+    merged = merge_readiness(plan, audit)
+    merged['version'] = app.version
+    return merged
+
+
 @app.get('/api/option-diagnostics')
 async def option_diagnostics(expiry_date:date):
     _reject_expired_expiry(expiry_date)
