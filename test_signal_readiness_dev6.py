@@ -37,6 +37,6 @@ def test_audit_upstream_failure_fail_closed():
 
 
 def test_version_and_route():
-    assert main.app.version == '0.4.0-integrated2'
+    assert main.app.version == '0.4.0-integrated4'
     assert main.health()['openapi_version_matches'] is True
     assert any(r.path == '/api/signal-readiness-audit' for r in main.app.routes)

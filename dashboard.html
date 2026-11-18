@@ -7,7 +7,7 @@
 /* v0.2.6: additive dashboard modules; existing approved layout untouched */
 .intel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.intel-tag{font-size:11px;color:#7a4d12;background:#fff3d5;border:1px solid #f0d395;border-radius:20px;padding:5px 10px;font-weight:750}.intel-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}.intel-tile{border:1px solid #d4e3ee;border-radius:15px;background:linear-gradient(130deg,#f8fcff,#eaf6ff);padding:13px;min-width:0}.intel-tile:nth-child(2n){background:linear-gradient(130deg,#f7fff9,#e4f9ed)}.intel-tile:nth-child(3n){background:linear-gradient(130deg,#fffaf4,#fff1dc)}.intel-label{font-weight:750;font-size:12px;color:#365879}.intel-value{font-size:16px;font-weight:800;margin:7px 0 3px;overflow-wrap:anywhere}.intel-note{font-size:11px;color:#58708a;line-height:1.45}.feed-line{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}.feed-chip{border-radius:20px;padding:6px 10px;background:#edf5ff;border:1px solid #d0e2f6;font-size:11px;font-weight:750}.feed-chip.warning{background:#fff4e3;border-color:#efd7ad;color:#79500b}.intel-explain{font-size:12px;line-height:1.6;color:#45617d;margin-top:13px}@media(max-width:650px){.intel-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.intel-tile{padding:11px}.intel-value{font-size:14px}.intel-label{font-size:11px}}
 </style></head><body><div class="wrap">
-<header><div class="brand"><div class="logo" aria-hidden="true">📈</div><div><h1>NIFTY SMART <span>TRADE</span></h1><div class="sub">Professional Market Analytics · Phase 1 · UI v0.4.0-dev4</div></div></div><div class="pill">RESEARCH<br>ONLY</div></header>
+<header><div class="brand"><div class="logo" aria-hidden="true">📈</div><div><h1>NIFTY SMART <span>TRADE</span></h1><div class="sub">Professional Market Analytics · Phase 1 · UI v0.4.0-integrated4</div></div></div><div class="pill">RESEARCH<br>ONLY</div></header>
 <div class="grid overview"><div class="card blue"><div class="stat">NIFTY 50 · Last Candle Close</div><div class="overview-head"><div class="value" id="spot">—</div><span class="candle-deco" aria-hidden="true">🕯️</span></div><div class="sub" id="asof">No completed candles</div></div><div class="card green"><div class="stat"><span class="stat-icon">📈</span>5-minute Trend</div><div class="value small" id="trend5">Insufficient data</div></div><div class="card pink"><div class="stat"><span class="stat-icon">📉</span>15-minute Trend</div><div class="value small" id="trend15">Insufficient data</div></div><div class="card gold"><div class="stat"><span class="stat-icon">🎯</span>Trade Decision</div><div class="value"><span class="decision">NO TRADE</span></div><div class="sub">Validation pending</div></div></div>
 <div class="controls"><button id="b5" class="selected" onclick="setTF(5)">5 min</button><button id="b15" onclick="setTF(15)">15 min</button><label for="date">Historical Date</label><input type="date" id="date"><button class="primary" onclick="load()">▶ Load Data</button><button onclick="document.getElementById('date').value='';load()">▣ Today</button></div>
 <div class="statusbar"><span>Data received: <strong id="status">Waiting for data</strong></span><span class="market">Market: NSE (NIFTY 50)</span></div>
@@ -31,9 +31,9 @@
 <div class="signal-item target"><span class="signal-icon">🎯</span><div><div class="k">TARGET 1 (T1)</div><div class="v" id="signalT1">—</div></div></div><div class="signal-item target"><span class="signal-icon">🎯</span><div><div class="k">TARGET 2 (T2)</div><div class="v" id="signalT2">—</div></div></div><div class="signal-item target"><span class="signal-icon">🎯</span><div><div class="k">TARGET 3 (T3)</div><div class="v" id="signalT3">—</div></div></div></div>
 <div class="notice signal-bottom"><strong>ⓘ Signal Explanation</strong><div id="signalExplanation" style="margin-top:5px">Awaiting validated 5m/15m candles, option quotes and liquidity checks. No recommendation is enabled.</div></div>
 <details class="details"><summary>📊 Analysis Parameters (Live)</summary><div class="two"><div class="stat">RSI 14 <b id="rsi">—</b></div><div class="stat">EMA 9 <b id="ema9">—</b></div><div class="stat">EMA 21 <b id="ema21">—</b></div><div class="stat">EMA 50 <b id="ema50">—</b></div><div class="stat">MACD <b id="macd">—</b></div><div class="stat">ATR 14 <b id="atr">—</b></div></div><p class="sub" id="patterns">Candle patterns: —</p><p class="sub">Source: <span id="source">—</span> · Completed candles: <span id="count">—</span></p><p class="sub">Indicators use completed candles only. Missing values remain unavailable.</p></details></section>
-<section class="panel" id="manualDiagnosticsPanel"><h2>🧪 Manual Signal Diagnostics · v0.4.0-dev4</h2><p class="sub">Read-only broker/candle checks. Candidate direction is NOT a trade recommendation. Automatically uses broker-listed expiry; manual override available below.</p><div class="controls"><button class="primary" type="button" onclick="inspectManualSignal()">Run Signal Diagnostics</button><span class="sub" id="manualDiagStatus" role="status">Not checked</span></div><div class="grid"><div class="stat">Directional candidate<b id="manualCandidate">—</b></div><div class="stat">Observed strike<b id="manualStrike">—</b></div><div class="stat">5m / 15m<b id="manualTrends">—</b></div><div class="stat">Decision<b id="manualDecision">NO TRADE</b></div></div><div class="notice" style="margin-top:12px"><strong>Validation blockers</strong><div id="manualBlockers">Run diagnostics to inspect blockers. NO TRADE remains active.</div></div><p class="sub" id="manualChecked">No successful diagnostic response yet.</p></section>
+<section class="panel" id="manualDiagnosticsPanel"><h2>🧪 Manual Signal Diagnostics · v0.4.0-integrated4</h2><p class="sub">Read-only broker/candle checks. Candidate direction is NOT a trade recommendation. Automatically uses broker-listed expiry; manual override available below.</p><div class="controls"><button class="primary" type="button" onclick="inspectManualSignal()">Run Signal Diagnostics</button><span class="sub" id="manualDiagStatus" role="status">Not checked</span></div><div class="grid"><div class="stat">Directional candidate<b id="manualCandidate">—</b></div><div class="stat">Observed strike<b id="manualStrike">—</b></div><div class="stat">5m / 15m<b id="manualTrends">—</b></div><div class="stat">Decision<b id="manualDecision">NO TRADE</b></div></div><div class="notice" style="margin-top:12px"><strong>Validation blockers</strong><div id="manualBlockers">Run diagnostics to inspect blockers. NO TRADE remains active.</div></div><p class="sub" id="manualChecked">No successful diagnostic response yet.</p></section>
 <section class="panel" id="autoTradePlan" aria-label="Automatic trade plan status">
- <div class="intel-head"><h2>🤖 Automatic Trade Plan · v0.4.0-dev5</h2><span class="intel-tag">RESEARCH ONLY · NO TRADE</span></div>
+ <div class="intel-head"><h2>🤖 Automatic Trade Plan · v0.4.0-integrated4</h2><span class="intel-tag">RESEARCH ONLY · NO TRADE</span></div>
  <div class="intel-grid">
   <div class="intel-tile"><div class="intel-label">Directional Candidate</div><div class="intel-value" id="autoSide">—</div></div>
   <div class="intel-tile"><div class="intel-label">Observed Strike</div><div class="intel-value" id="autoStrike">—</div></div>
@@ -102,6 +102,26 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 function render(){const data=cache?.timeframes?.[String(tf)],a=data?.analysis||{},bars=data?.candles||[];$('spot').textContent=fmt(bars.at(-1)?.close);$('asof').textContent=bars.at(-1)?.timestamp||'No completed candles';$('trend5').textContent=mtfTrend(5);$('trend15').textContent=mtfTrend(15);for(let [id,key] of Object.entries({rsi:'rsi14',ema9:'ema9',ema21:'ema21',ema50:'ema50',macd:'macd_line',atr:'atr14'}))$(id).textContent=fmt(a[key]);$('patterns').textContent='Candle patterns: '+(a.patterns?.join(', ')||'None detected');$('source').textContent=cache?.source||'—';$('count').textContent=bars.length;$('chartEmpty').style.display=bars.length?'none':'flex';if(!bars.length)$('chartEmpty').innerHTML='<strong>No chart data</strong><span>Load data to view chart and analysis</span>';draw(bars.slice(-70))}
 function draw(bars){let svg=$('chart');svg.replaceChildren();if(!bars.length)return;let ns='http://www.w3.org/2000/svg';const add=(name,attrs)=>{let e=document.createElementNS(ns,name);for(let [k,v] of Object.entries(attrs))e.setAttribute(k,v);svg.appendChild(e)};let hi=Math.max(...bars.map(x=>x.high)),lo=Math.min(...bars.map(x=>x.low)),range=Math.max(hi-lo,1);let y=p=>18+(hi-p)/range*255;for(let i=0;i<5;i++){let py=18+i*63.75;add('line',{x1:0,y1:py,x2:780,y2:py,stroke:'#edf1f5'});let t=document.createElementNS(ns,'text');t.setAttribute('x','6');t.setAttribute('y',py+11);t.textContent=fmt(hi-i*range/4);svg.appendChild(t)}let w=780/bars.length;bars.forEach((b,i)=>{let x=(i+.5)*w,color=b.close>=b.open?'#078e43':'#e12e3b';add('line',{x1:x,y1:y(b.high),x2:x,y2:y(b.low),stroke:color,'stroke-width':1.5});add('rect',{x:x-Math.max(2,w*.3),y:Math.min(y(b.open),y(b.close)),width:Math.max(4,w*.6),height:Math.max(1,Math.abs(y(b.open)-y(b.close))),fill:color})})}
 // Automatically populated read-only plan. Never treat an observed strike as an entry signal.
+function clearMainPlan(reason){
+ for(const id of ['signalType','signalStrike','signalExpiry','signalEntry','signalSL','signalT1','signalT2','signalT3'])$(id).textContent='—';
+ $('signalConfidence').textContent='UNVERIFIED';
+ $('signalExplanation').textContent=reason||'No certified trade plan available.';
+}
+function renderObservedPlan(d){
+ // Observations are never actionable trade recommendations. Both panels share one API response.
+ if(d?.research_only!==true||d?.decision!=='NO_TRADE'||d?.signal_ready!==false||
+    [d.entry,d.stop_loss,d.target1,d.target2,d.target3].some(v=>v!=null)){
+   clearMainPlan('Unexpected API safety response; trade plan blocked.');
+   return false;
+ }
+ $('signalType').textContent=d.candidate_side?d.candidate_side+' · observation':'—';
+ $('signalStrike').textContent=fmt(d.observed_strike);
+ $('signalExpiry').textContent=d.expiry||'—';
+ for(const id of ['signalEntry','signalSL','signalT1','signalT2','signalT3'])$(id).textContent='—';
+ $('signalConfidence').textContent='UNVERIFIED';
+ $('signalExplanation').textContent='NO TRADE · '+((d.blockers||[]).join(' · ')||'Live certification pending')+'. Observed candidate is not an order recommendation.';
+ return true;
+}
 let autoPlanBusy=false;
 async function refreshAutoTradePlan(){
  if(autoPlanBusy||document.visibilityState==='hidden')return;
@@ -109,6 +129,7 @@ async function refreshAutoTradePlan(){
  const ids=['autoSide','autoStrike','autoExpiry','autoEntry','autoSL'];
  for(const id of ids)$(id).textContent='—';
  $('autoTargets').textContent='— / — / —';
+ clearMainPlan('Refreshing broker observations; NO TRADE.');
  $('autoPlanStatus').textContent='NO TRADE · validating';
  try{
   const r=await fetch('/api/auto-trade-plan',{cache:'no-store'});
@@ -117,12 +138,13 @@ async function refreshAutoTradePlan(){
   if(d.research_only!==true||d.signal_ready!==false||d.decision!=='NO_TRADE'||
      d.entry!==null||d.stop_loss!==null||d.target1!==null||d.target2!==null||d.target3!==null)
     throw Error('Unexpected safety response');
+  renderObservedPlan(d);
   $('autoSide').textContent=d.candidate_side?d.candidate_side+' (observation)':'—';
   $('autoStrike').textContent=fmt(d.observed_strike);
   $('autoExpiry').textContent=d.expiry||'—';
   $('autoPlanStatus').textContent='NO TRADE · '+new Date().toLocaleTimeString('en-IN');
   $('autoPlanBlockers').textContent=(d.blockers||[]).join(' · ')||'Certification pending';
- }catch(e){$('autoPlanStatus').textContent='NO TRADE · unavailable';$('autoPlanBlockers').textContent=e.message}
+ }catch(e){clearMainPlan('NO TRADE · Automatic plan unavailable.');$('autoPlanStatus').textContent='NO TRADE · unavailable';$('autoPlanBlockers').textContent=e.message}
  finally{autoPlanBusy=false}
 }
 setInterval(()=>{if(marketOpen())refreshAutoTradePlan()},60000);
