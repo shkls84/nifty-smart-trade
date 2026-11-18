@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev4')
+app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev5')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -268,6 +268,27 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
     result = assess(mtf, chain.get('data'), expiry_date)
     result['version'] = '0.4.0-dev4'
     return result
+
+@app.get('/api/auto-trade-plan')
+async def auto_trade_plan():
+    """Automatic broker expiry and candidate observation, strictly fail closed.
+
+    Never fabricate a live ask, stop-loss, or target before signal certification.
+    """
+    diagnostic = await manual_signal_diagnostics()
+    return {
+        'version': '0.4.0-dev5', 'research_only': True,
+        'decision': 'NO_TRADE', 'signal_ready': False,
+        'candidate_side': diagnostic.get('candidate_side'),
+        'observed_strike': diagnostic.get('strike'),
+        'expiry': diagnostic.get('expiry'),
+        'entry': None, 'stop_loss': None, 'target1': None,
+        'target2': None, 'target3': None,
+        'confidence': 'UNVERIFIED',
+        'blockers': diagnostic.get('blockers', []),
+        'explanation': diagnostic.get('explanation', 'Validation pending'),
+        'parameters': diagnostic.get('parameters', {}),
+    }
 
 @app.get('/api/option-diagnostics')
 async def option_diagnostics(expiry_date:date):
