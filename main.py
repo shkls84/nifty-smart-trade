@@ -18,7 +18,7 @@ from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
 
-app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev5')
+app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-dev6')
 app.include_router(live_router)
 app.include_router(stream_router)
 app.include_router(tick_candle_router)
@@ -43,11 +43,11 @@ def home():
 
 @app.get('/health')
 def health():
-    return {'status':'ok','version':'0.4.0-dev4','project':'NIFTY Smart Trade','mode':'research_only',
+    return {'status':'ok','version':'0.4.0-dev6','project':'NIFTY Smart Trade','mode':'research_only',
             'token_configured':bool(os.getenv('UPSTOX_ACCESS_TOKEN','').strip()),
             'automatic_trading':False,
             'diagnostics_route_registered': any(getattr(r, 'path', None) == '/api/upstox-cache-status' for r in app.routes),
-            'openapi_version_matches': app.version == '0.4.0-dev4',
+            'openapi_version_matches': app.version == '0.4.0-dev6',
             'live_quote_mode':'WebSocket V3 bridge + REST fallback'}
 
 @app.get('/api/upstox-cache-status')
@@ -277,7 +277,7 @@ async def auto_trade_plan():
     """
     diagnostic = await manual_signal_diagnostics()
     return {
-        'version': '0.4.0-dev5', 'research_only': True,
+        'version': '0.4.0-dev6', 'research_only': True,
         'decision': 'NO_TRADE', 'signal_ready': False,
         'candidate_side': diagnostic.get('candidate_side'),
         'observed_strike': diagnostic.get('strike'),
@@ -289,6 +289,48 @@ async def auto_trade_plan():
         'explanation': diagnostic.get('explanation', 'Validation pending'),
         'parameters': diagnostic.get('parameters', {}),
     }
+
+@app.get('/api/signal-readiness-audit')
+async def signal_readiness_audit():
+    """On-demand historical evidence audit; never authorizes trades.
+
+    This is intentionally NOT called by the 60-second dashboard poll:
+    historical broker requests can be expensive and rate limited.
+    """
+    try:
+        evidence = await multi_session_continuity()
+    except Exception as exc:
+        # Do not expose broker credentials or exception messages.
+        return {'version': '0.4.0-dev6', 'research_only': True,
+                'decision': 'NO_TRADE', 'signal_ready': False,
+                'status': 'EVIDENCE_UNAVAILABLE',
+                'error_type': type(exc).__name__,
+                'blockers': ['HISTORICAL_EVIDENCE_UNAVAILABLE',
+                             'LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING']}
+    reconciled = evidence.get('all_sessions_reconciled') is True
+    continuity = evidence.get('indicator_continuity_verified') is True
+    persisted = evidence.get('all_sessions_persisted') is True
+    blockers = []
+    if not reconciled:
+        blockers.append('INDEPENDENT_HISTORY_RECONCILIATION_NOT_VERIFIED')
+    if not continuity:
+        blockers.append('INSUFFICIENT_MULTI_SESSION_WARMUP')
+    if not persisted:
+        blockers.append('DURABLE_HISTORY_NOT_VERIFIED')
+    blockers.extend(['OPTION_QUOTE_FRESHNESS_UNVERIFIED',
+                     'LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING'])
+    return {'version': '0.4.0-dev6', 'research_only': True,
+            'decision': 'NO_TRADE', 'signal_ready': False,
+            'status': 'HISTORY_EVIDENCE_VERIFIED' if reconciled and continuity else 'ACTION_REQUIRED',
+            'history': {
+                'sessions_checked': evidence.get('session_count'),
+                'sessions_reconciled': evidence.get('complete_and_reconciled_count'),
+                'independent_reconciliation_verified': reconciled,
+                'indicator_continuity_verified': continuity,
+                'durable_history_verified': persisted,
+            }, 'blockers': blockers,
+            'explanation': 'Historical checks are separate from live option quote and end-to-end signal certification. No trade authorized.'}
+
 
 @app.get('/api/option-diagnostics')
 async def option_diagnostics(expiry_date:date):
