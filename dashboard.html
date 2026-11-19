@@ -7,7 +7,7 @@
 /* v0.2.6: additive dashboard modules; existing approved layout untouched */
 .intel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.intel-tag{font-size:11px;color:#7a4d12;background:#fff3d5;border:1px solid #f0d395;border-radius:20px;padding:5px 10px;font-weight:750}.intel-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}.intel-tile{border:1px solid #d4e3ee;border-radius:15px;background:linear-gradient(130deg,#f8fcff,#eaf6ff);padding:13px;min-width:0}.intel-tile:nth-child(2n){background:linear-gradient(130deg,#f7fff9,#e4f9ed)}.intel-tile:nth-child(3n){background:linear-gradient(130deg,#fffaf4,#fff1dc)}.intel-label{font-weight:750;font-size:12px;color:#365879}.intel-value{font-size:16px;font-weight:800;margin:7px 0 3px;overflow-wrap:anywhere}.intel-note{font-size:11px;color:#58708a;line-height:1.45}.feed-line{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}.feed-chip{border-radius:20px;padding:6px 10px;background:#edf5ff;border:1px solid #d0e2f6;font-size:11px;font-weight:750}.feed-chip.warning{background:#fff4e3;border-color:#efd7ad;color:#79500b}.intel-explain{font-size:12px;line-height:1.6;color:#45617d;margin-top:13px}@media(max-width:650px){.intel-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.intel-tile{padding:11px}.intel-value{font-size:14px}.intel-label{font-size:11px}}
 </style></head><body><div class="wrap">
-<header><div class="brand"><div class="logo" aria-hidden="true">📈</div><div><h1>NIFTY SMART <span>TRADE</span></h1><div class="sub">Professional Market Analytics · Phase 1 · UI v0.4.0-integrated4</div></div></div><div class="pill">RESEARCH<br>ONLY</div></header>
+<header><div class="brand"><div class="logo" aria-hidden="true">📈</div><div><h1>NIFTY SMART <span>TRADE</span></h1><div class="sub">Professional Market Analytics · Phase 1 · UI v0.4.0-integrated5.2</div></div></div><div class="pill">RESEARCH<br>ONLY</div></header>
 <div class="grid overview"><div class="card blue"><div class="stat">NIFTY 50 · Last Candle Close</div><div class="overview-head"><div class="value" id="spot">—</div><span class="candle-deco" aria-hidden="true">🕯️</span></div><div class="sub" id="asof">No completed candles</div></div><div class="card green"><div class="stat"><span class="stat-icon">📈</span>5-minute Trend</div><div class="value small" id="trend5">Insufficient data</div></div><div class="card pink"><div class="stat"><span class="stat-icon">📉</span>15-minute Trend</div><div class="value small" id="trend15">Insufficient data</div></div><div class="card gold"><div class="stat"><span class="stat-icon">🎯</span>Trade Decision</div><div class="value"><span class="decision">NO TRADE</span></div><div class="sub">Validation pending</div></div></div>
 <div class="controls"><button id="b5" class="selected" onclick="setTF(5)">5 min</button><button id="b15" onclick="setTF(15)">15 min</button><label for="date">Historical Date</label><input type="date" id="date"><button class="primary" onclick="load()">▶ Load Data</button><button onclick="document.getElementById('date').value='';load()">▣ Today</button></div>
 <div class="statusbar"><span>Data received: <strong id="status">Waiting for data</strong></span><span class="market">Market: NSE (NIFTY 50)</span></div>
@@ -31,9 +31,9 @@
 <div class="signal-item target"><span class="signal-icon">🎯</span><div><div class="k">TARGET 1 (T1)</div><div class="v" id="signalT1">—</div></div></div><div class="signal-item target"><span class="signal-icon">🎯</span><div><div class="k">TARGET 2 (T2)</div><div class="v" id="signalT2">—</div></div></div><div class="signal-item target"><span class="signal-icon">🎯</span><div><div class="k">TARGET 3 (T3)</div><div class="v" id="signalT3">—</div></div></div></div>
 <div class="notice signal-bottom"><strong>ⓘ Signal Explanation</strong><div id="signalExplanation" style="margin-top:5px">Awaiting validated 5m/15m candles, option quotes and liquidity checks. No recommendation is enabled.</div></div>
 <details class="details"><summary>📊 Analysis Parameters (Live)</summary><div class="two"><div class="stat">RSI 14 <b id="rsi">—</b></div><div class="stat">EMA 9 <b id="ema9">—</b></div><div class="stat">EMA 21 <b id="ema21">—</b></div><div class="stat">EMA 50 <b id="ema50">—</b></div><div class="stat">MACD <b id="macd">—</b></div><div class="stat">ATR 14 <b id="atr">—</b></div></div><p class="sub" id="patterns">Candle patterns: —</p><p class="sub">Source: <span id="source">—</span> · Completed candles: <span id="count">—</span></p><p class="sub">Indicators use completed candles only. Missing values remain unavailable.</p></details></section>
-<section class="panel" id="manualDiagnosticsPanel"><h2>🧪 Manual Signal Diagnostics · v0.4.0-integrated4</h2><p class="sub">Read-only broker/candle checks. Candidate direction is NOT a trade recommendation. Automatically uses broker-listed expiry; manual override available below.</p><div class="controls"><button class="primary" type="button" onclick="inspectManualSignal()">Run Signal Diagnostics</button><span class="sub" id="manualDiagStatus" role="status">Not checked</span></div><div class="grid"><div class="stat">Directional candidate<b id="manualCandidate">—</b></div><div class="stat">Observed strike<b id="manualStrike">—</b></div><div class="stat">5m / 15m<b id="manualTrends">—</b></div><div class="stat">Decision<b id="manualDecision">NO TRADE</b></div></div><div class="notice" style="margin-top:12px"><strong>Validation blockers</strong><div id="manualBlockers">Run diagnostics to inspect blockers. NO TRADE remains active.</div></div><p class="sub" id="manualChecked">No successful diagnostic response yet.</p></section>
+<section class="panel" id="manualDiagnosticsPanel"><h2>🧪 Manual Signal Diagnostics · v0.4.0-integrated5.2</h2><p class="sub">Read-only broker/candle checks. Candidate direction is NOT a trade recommendation. Automatically uses broker-listed expiry; manual override available below.</p><div class="controls"><button class="primary" type="button" onclick="inspectManualSignal()">Run Signal Diagnostics</button><span class="sub" id="manualDiagStatus" role="status">Not checked</span></div><div class="grid"><div class="stat">Directional candidate<b id="manualCandidate">—</b></div><div class="stat">Observed strike<b id="manualStrike">—</b></div><div class="stat">5m / 15m<b id="manualTrends">—</b></div><div class="stat">Decision<b id="manualDecision">NO TRADE</b></div></div><div class="notice" style="margin-top:12px"><strong>Validation blockers</strong><div id="manualBlockers">Run diagnostics to inspect blockers. NO TRADE remains active.</div></div><p class="sub" id="manualChecked">No successful diagnostic response yet.</p></section>
 <section class="panel" id="autoTradePlan" aria-label="Automatic trade plan status">
- <div class="intel-head"><h2>🤖 Automatic Trade Plan · v0.4.0-integrated4</h2><span class="intel-tag">RESEARCH ONLY · NO TRADE</span></div>
+ <div class="intel-head"><h2>🤖 Automatic Trade Plan · v0.4.0-integrated5.2</h2><span class="intel-tag">RESEARCH ONLY · NO TRADE</span></div>
  <div class="intel-grid">
   <div class="intel-tile"><div class="intel-label">Directional Candidate</div><div class="intel-value" id="autoSide">—</div></div>
   <div class="intel-tile"><div class="intel-label">Observed Strike</div><div class="intel-value" id="autoStrike">—</div></div>
@@ -43,6 +43,14 @@
   <div class="intel-tile"><div class="intel-label">Targets T1 / T2 / T3</div><div class="intel-value" id="autoTargets">— / — / —</div></div>
  </div>
  <div class="notice" style="margin-top:12px"><strong id="autoPlanStatus">Waiting for automatic validation</strong><div id="autoPlanBlockers" style="margin-top:6px">No executable signal. Unverified premiums and levels remain blank.</div></div>
+</section>
+<section class="panel" id="historyReadinessPanel" aria-label="On-demand historical readiness">
+ <h2>🧾 Combined Historical Readiness · v0.4.0-integrated5.2</h2>
+ <p class="sub">Manual verification only. Historical broker requests are not included in the automatic dashboard refresh. Results describe the audit at the checked time, not a live trading authorization.</p>
+ <div class="controls"><button class="primary" type="button" id="runCombinedReadiness" onclick="inspectCombinedReadiness()">Verify Combined Readiness</button><span class="sub" id="combinedStatus" role="status">Not checked</span></div>
+ <div class="grid"><div class="stat">Reconciled sessions<b id="combinedSessions">—</b></div><div class="stat">Indicator continuity<b id="combinedContinuity">—</b></div><div class="stat">Independent reconciliation<b id="combinedReconciliation">—</b></div><div class="stat">Durable history<b id="combinedDurable">—</b></div></div>
+ <div class="notice" style="margin-top:12px"><strong>Combined audit blockers (snapshot only)</strong><div id="combinedBlockers">Run the on-demand audit to see independently checked blockers.</div></div>
+ <p class="sub" id="combinedChecked">NO TRADE. Automatic plan above uses its own current-session checks; historical results are not silently promoted to live certification.</p>
 </section>
 <section class="panel"><h2>📋 Option-Chain Diagnostics (Research Only)</h2><div class="controls"><label for="expiry">Expiry Date</label><input type="date" id="expiry"><button class="primary" onclick="loadOptions()">Inspect Options</button><span class="sub" id="optionStatus">Select a valid expiry</span></div><div class="grid"><div class="stat">Underlying Spot<b id="optSpot">—</b></div><div class="stat">ATM Strike<b id="optATM">—</b></div><div class="stat">Aggregate PCR<b id="optPCR">—</b></div><div class="stat">Contracts<b id="optCount">—</b></div></div><div class="notice" style="margin-top:15px">Option-chain values are diagnostic only. Stale/illiquid quotes cannot be used as an entry price. NO TRADE remains in force.</div><div id="optionRows" style="overflow-x:auto;margin-top:12px"></div></section>
 <div class="footer">Research only · No order execution · Data may be delayed or unavailable · Not investment advice</div></div>
@@ -146,6 +154,39 @@ async function refreshAutoTradePlan(){
   $('autoPlanBlockers').textContent=(d.blockers||[]).join(' · ')||'Certification pending';
  }catch(e){clearMainPlan('NO TRADE · Automatic plan unavailable.');$('autoPlanStatus').textContent='NO TRADE · unavailable';$('autoPlanBlockers').textContent=e.message}
  finally{autoPlanBusy=false}
+}
+// Historical checks may issue multiple broker requests. Run only on explicit user action.
+let combinedReadinessBusy=false;
+async function inspectCombinedReadiness(){
+ if(combinedReadinessBusy)return;
+ combinedReadinessBusy=true;
+ const btn=$('runCombinedReadiness');btn.disabled=true;
+ $('combinedStatus').textContent='Checking historical evidence…';
+ for(const id of ['combinedSessions','combinedContinuity','combinedReconciliation','combinedDurable'])$(id).textContent='—';
+ $('combinedBlockers').textContent='Audit in progress. NO TRADE remains active.';
+ try{
+  const r=await fetch('/api/combined-readiness',{cache:'no-store'});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const d=await r.json();
+  if(d.research_only!==true||d.decision!=='NO_TRADE'||d.signal_ready!==false||
+    [d.entry,d.stop_loss,d.target1,d.target2,d.target3].some(v=>v!=null))
+    throw Error('Unexpected safety response');
+  const h=d.historical_evidence;
+  if(!h||typeof h!=='object')throw Error('Historical evidence missing');
+  $('combinedSessions').textContent=Number.isInteger(h.sessions_reconciled)&&Number.isInteger(h.sessions_checked)?h.sessions_reconciled+' / '+h.sessions_checked:'—';
+  const verdict=v=>v===true?'VERIFIED':v===false?'NOT VERIFIED':'UNKNOWN';
+  $('combinedContinuity').textContent=verdict(h.indicator_continuity_verified);
+  $('combinedReconciliation').textContent=verdict(h.independent_reconciliation_verified);
+  $('combinedDurable').textContent=verdict(h.durable_history_verified);
+  $('combinedBlockers').textContent=Array.isArray(d.blockers)&&d.blockers.length?d.blockers.join(' · '):'No reported blockers; still NO TRADE';
+  const checked=new Date().toLocaleString('en-IN');
+  $('combinedStatus').textContent='Audit received · '+checked;
+  $('combinedChecked').textContent='Historical evidence snapshot at '+checked+' · '+(h.audit_status||'UNKNOWN')+'. This is not a live quote or trade certification. The automatic plan above may show different session-only blockers.';
+ }catch(e){
+  $('combinedStatus').textContent='Audit unavailable';
+  $('combinedBlockers').textContent='NO TRADE · '+e.message;
+  $('combinedChecked').textContent='No verified historical evidence from this request.';
+ }finally{combinedReadinessBusy=false;btn.disabled=false}
 }
 setInterval(()=>{if(marketOpen())refreshAutoTradePlan()},60000);
 refreshAutoTradePlan();
