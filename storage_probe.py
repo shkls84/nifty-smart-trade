@@ -1,0 +1,59 @@
+"""Conservative SQLite restart-persistence diagnostic; never enables trading."""
+import os
+from pathlib import Path
+from uuid import uuid4
+from datetime import datetime, timezone
+from fastapi import APIRouter
+from paper_tracker import _LOCK, _connect, _db_path
+
+router = APIRouter(prefix='/api/paper', tags=['paper-research'])
+_BOOT_ID = str(uuid4())
+
+
+def _ensure_probe(con):
+    con.execute('''CREATE TABLE IF NOT EXISTS storage_restart_probe (
+        id INTEGER PRIMARY KEY CHECK (id=1), boot_id TEXT NOT NULL,
+        armed_at TEXT NOT NULL)''')
+    con.commit()
+
+
+def _read_status(con):
+    _ensure_probe(con)
+    row = con.execute('SELECT boot_id, armed_at FROM storage_restart_probe WHERE id=1').fetchone()
+    configured = bool(os.getenv('NST_PAPER_DB_PATH'))
+    survives_restart = bool(row and row['boot_id'] != _BOOT_ID)
+    return {
+        'probe_armed': bool(row),
+        'armed_at': row['armed_at'] if row else None,
+        'different_process_boot_observed': survives_restart,
+        'database_path_configured': configured,
+        'database_path': str(Path(_db_path()).resolve()),
+        'sqlite_restart_readback_verified': survives_restart,
+        'storage_durable': False,
+        'storage_durability_note': (
+            'A different application process read the prior probe; verify Render persistent disk mount and backup policy independently.'
+            if survives_restart else
+            'Arm the probe, restart/redeploy the service, then check status. A configured path alone does not prove durability.'
+        ),
+        'research_only': True, 'decision': 'NO_TRADE',
+        'automatic_paper_entry': False, 'automatic_trading': False,
+    }
+
+
+@router.post('/storage-probe/arm')
+def arm_storage_probe():
+    """Explicit diagnostic write. Never creates a paper trade or enables signals."""
+    with _LOCK, _connect() as con:
+        _ensure_probe(con)
+        con.execute('''INSERT INTO storage_restart_probe(id,boot_id,armed_at)
+            VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
+            boot_id=excluded.boot_id, armed_at=excluded.armed_at''',
+            (_BOOT_ID, datetime.now(timezone.utc).isoformat()))
+        con.commit()
+        return _read_status(con)
+
+
+@router.get('/storage-probe/status')
+def storage_probe_status():
+    with _LOCK, _connect() as con:
+        return _read_status(con)

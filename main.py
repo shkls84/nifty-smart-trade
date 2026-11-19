@@ -17,6 +17,7 @@ from history_backfill import backfill
 from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
+from storage_probe import router as storage_probe_router
 
 app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-integrated4')
 app.include_router(live_router)
@@ -27,6 +28,7 @@ app.include_router(quality_router)
 app.include_router(paper_router)
 app.include_router(paper_quote_router)
 app.include_router(paper_observation_router)
+app.include_router(storage_probe_router)
 
 @app.on_event('startup')
 async def on_startup():
