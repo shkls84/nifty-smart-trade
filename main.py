@@ -17,7 +17,6 @@ from history_backfill import backfill
 from paper_tracker import router as paper_router
 from paper_quotes import router as paper_quote_router
 from paper_observations import router as paper_observation_router
-from supabase_diagnostics import router as supabase_diagnostics_router
 
 app = FastAPI(title='NIFTY Smart Trade', version='0.4.0-integrated4')
 app.include_router(live_router)
@@ -28,7 +27,6 @@ app.include_router(quality_router)
 app.include_router(paper_router)
 app.include_router(paper_quote_router)
 app.include_router(paper_observation_router)
-app.include_router(supabase_diagnostics_router)
 
 @app.on_event('startup')
 async def on_startup():
@@ -713,3 +711,17 @@ async def supabase_history_sync():
     return {**base,'status':'READBACK_VERIFIED' if verified else 'ACTION_REQUIRED',
             'all_sessions_readback_verified':verified,'sessions':entries,
             'note':'Readback is not a restart durability test; signal engine not certified'}
+
+
+@app.get('/api/supabase-history/verify')
+async def supabase_history_verify():
+    """Read-only audit of the four latest completed sessions, with no sync/write."""
+    from supabase_history import audit_stored_sessions
+    key = os.getenv('NIFTY_INSTRUMENT_KEY', KEY)
+    days = [d.isoformat() for d in recent_completed_sessions()]
+    audit = await audit_stored_sessions(key, days)
+    return {'version': '0.4.0-dev4', 'research_only': True,
+            'automatic_trading': False, 'signal_ready': False, 'decision': 'NO_TRADE',
+            'read_only': True, 'broker_data_independently_verified': False,
+            'restart_durability_certified': False, **audit,
+            'note': 'Checks stored data without rewriting. Cross-boot durability requires comparing saved records from a known earlier boot; broker authenticity is separate.'}

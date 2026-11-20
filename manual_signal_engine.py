@@ -3,7 +3,7 @@
 The candidate is intentionally not a signal until real-time freshness, broker option
 quote provenance, independent history reconciliation, and replay tests are certified.
 """
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 from math import isfinite
 
 
@@ -19,6 +19,12 @@ def assess(mtf, option_rows, expiry, now=None):
               'candidate_side': None, 'strike': None, 'entry': None, 'stop_loss': None,
               'targets': [], 'expiry': str(expiry), 'confidence': 'UNVERIFIED',
               'blockers': blockers, 'parameters': {'stop_loss_range_pct': [5, 8], 'target_count': 3}}
+    try:
+        contract_expiry = date.fromisoformat(str(expiry))
+        if contract_expiry < now.date():
+            blockers.append('EXPIRED_OPTION_CONTRACT')
+    except (ValueError, TypeError):
+        blockers.append('INVALID_OPTION_EXPIRY')
     quality = mtf.get('quality') or {}
     if quality.get('quality_flags') or quality.get('status') in ('BLOCKED', 'FAILED'):
         blockers.append('CANDLE_QUALITY_NOT_CLEARED')
@@ -47,6 +53,8 @@ def assess(mtf, option_rows, expiry, now=None):
             valid = [r for r in option_rows if isinstance(r, dict) and _positive(r.get('strike_price'))]
             if valid:
                 row = min(valid, key=lambda r: abs(r['strike_price'] - spot))
+                if sum(r['strike_price'] == row['strike_price'] for r in valid) != 1:
+                    blockers.append('ATM_STRIKE_NOT_UNIQUE')
                 quote = (row.get(side) or {}).get('market_data') or {}
                 bid, ask = quote.get('bid_price'), quote.get('ask_price')
                 if not (_positive(bid) and _positive(ask) and ask >= bid):
@@ -55,7 +63,9 @@ def assess(mtf, option_rows, expiry, now=None):
                     blockers.append('OPTION_SPREAD_TOO_WIDE')
                 elif not _positive(quote.get('volume')):
                     blockers.append('OPTION_VOLUME_MISSING')
-                else:
+                elif not _positive(quote.get('oi')):
+                    blockers.append('OPTION_OPEN_INTEREST_MISSING')
+                elif 'ATM_STRIKE_NOT_UNIQUE' not in blockers:
                     result['strike'] = row['strike_price']
                     result['parameters']['observed_bid'] = bid
                     result['parameters']['observed_ask'] = ask
