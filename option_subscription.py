@@ -184,14 +184,21 @@ class OptionSubscription:
                     self.status = 'connected'
                     self.last_error = None
                     backoff = 2
-                    while self.key == key and market_open():
+                    consecutive_timeouts = 0
+                    while self.key == key and self.generation == connection_generation and market_open():
                         try:
                             raw = await asyncio.wait_for(ws.recv(), timeout=10)
                         except asyncio.TimeoutError:
                             self.received_at = None
                             self.last_depth = None
                             self.feed_received_at = None
+                            self.last_frame_status = 'WEBSOCKET_RECEIVE_TIMEOUT'
+                            consecutive_timeouts += 1
+                            if consecutive_timeouts >= 3:
+                                self.last_error = 'WebSocketReceiveTimeout'
+                                break  # Re-authorize and reconnect; never reuse stale depth.
                             continue
+                        consecutive_timeouts = 0
                         self.observe_frame(raw, expected_key=key, generation=connection_generation)
             except asyncio.CancelledError:
                 raise
@@ -200,7 +207,9 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
-            self.status = 'disconnected'
+            # A newer selection owns the status; the obsolete socket must not overwrite it.
+            if self.key == key and self.generation == connection_generation:
+                self.status = 'disconnected'
             self.last_frame_status = None
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30)
