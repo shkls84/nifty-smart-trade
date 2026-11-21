@@ -1,6 +1,10 @@
 """NST option observation diagnostics; fail closed, never emit executable trade levels."""
 from datetime import datetime, timezone, date
+from zoneinfo import ZoneInfo
 from math import isfinite
+from indicative_levels import build as indicative_levels
+from defensive_inputs import validate
+from paper_quotes import validate_chain_quote
 
 
 def _positive(value):
@@ -8,18 +12,21 @@ def _positive(value):
 
 
 def assess(mtf, option_rows, expiry, now=None):
+    errors = validate(mtf, option_rows, expiry, now)
+    if errors:
+        return {'version': '0.4.0-R1-combined', 'research_only': True, 'automatic_trading': False, 'signal_ready': False, 'decision': 'NO_TRADE', 'candidate_side': None, 'strike': None, 'entry': None, 'stop_loss': None, 'targets': [], 'expiry': str(expiry), 'confidence': 'UNVERIFIED', 'blockers': errors, 'indicative_scenario': None, 'parameters': {}, 'explanation': 'Malformed input rejected; no trade.'}
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     blockers = []
-    result = {'version': '0.4.0-dev2', 'research_only': True,
+    result = {'version': '0.4.0-R1-combined', 'research_only': True,
               'automatic_trading': False, 'signal_ready': False, 'decision': 'NO_TRADE',
               'candidate_side': None, 'strike': None, 'entry': None, 'stop_loss': None,
               'targets': [], 'expiry': str(expiry), 'confidence': 'UNVERIFIED',
-              'blockers': blockers, 'parameters': {'stop_loss_range_pct': [5, 8], 'target_count': 3}}
+              'blockers': blockers, 'indicative_scenario': None, 'quote_diagnostics': None, 'parameters': {'stop_loss_range_pct': [5, 8], 'target_count': 3}}
     try:
         contract_expiry = date.fromisoformat(str(expiry))
-        if contract_expiry < now.date():
+        if contract_expiry < now.astimezone(ZoneInfo("Asia/Kolkata")).date():
             blockers.append('EXPIRED_OPTION_CONTRACT')
     except (ValueError, TypeError):
         blockers.append('INVALID_OPTION_EXPIRY')
@@ -75,11 +82,17 @@ def assess(mtf, option_rows, expiry, now=None):
                     elif not _positive(quote.get('oi')):
                         blockers.append('OPTION_OPEN_INTEREST_MISSING')
                     else:
+                        result['quote_diagnostics'] = validate_chain_quote(
+                            option_rows, result['candidate_side'], row['strike_price'],
+                            contract_expiry, observed_at=now)
                         result['strike'] = row['strike_price']
                         result['parameters'].update(observed_bid=bid, observed_ask=ask,
                                                     observed_spread_pct=round(100 * (ask - bid) / ((ask + bid) / 2), 3),
                                                     observed_volume=quote['volume'], observed_oi=quote['oi'])
+                        result['indicative_scenario'] = indicative_levels(ask, bid)
                         # Broker timestamps and independently verified quote provenance remain required.
+                        blockers.extend(reason for reason in result['quote_diagnostics']['reasons']
+                                        if reason not in blockers)
                         blockers.append('OPTION_QUOTE_FRESHNESS_UNVERIFIED')
     blockers.append('LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING')
     result['explanation'] = 'Directional observation only; trade blocked until all live-data and execution-safety gates pass.'

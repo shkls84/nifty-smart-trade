@@ -280,7 +280,7 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
     mtf = build_timeframes(completed_candles(payload['candles'], 1))
     chain = await option_chain(expiry_date)
     result = assess(mtf, chain.get('data'), expiry_date)
-    result['version'] = '0.4.0-dev4'
+    result['version'] = '0.4.0-R1-combined'
     return result
 
 @app.get('/api/auto-trade-plan')
@@ -344,15 +344,21 @@ async def option_quote_readiness():
                     'expiry': expiry_value, 'blockers': ['NO_VALIDATED_OPTION_CANDIDATE'],
                     'signal_blockers': diagnostic.get('blockers', [])}
         expiry_date = date.fromisoformat(str(expiry_value))
-        stage = 'option_chain_fetch'
-        chain = await option_chain(expiry_date)
-        stage = 'quote_validation'
-        quote = validate_chain_quote(chain.get('data'), side, strike, expiry_date)
+        # Reuse the exact option-chain snapshot assessed by the signal engine.
+        # A second REST fetch could silently compare different market moments.
+        quote = diagnostic.get('quote_diagnostics')
+        if not isinstance(quote, dict):
+            stage = 'option_chain_fetch'
+            chain = await option_chain(expiry_date)
+            stage = 'quote_validation'
+            quote = validate_chain_quote(chain.get('data'), side, strike, expiry_date)
+        else:
+            stage = 'quote_validation'
         return {'version': app.version, 'research_only': True, 'decision': 'NO_TRADE',
                 'quote_verified': False, 'stage': 'quote_validation',
                 'candidate_side': side, 'observed_strike': strike,
                 'expiry': expiry_value, 'quote': quote,
-                'blockers': quote.get('reasons', []) + ['LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING'],
+                'blockers': list(dict.fromkeys(quote.get('reasons', []) + diagnostic.get('blockers', []) + ['LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING'])),
                 'signal_blockers': diagnostic.get('blockers', [])}
     except Exception as exc:
         return {'version': app.version, 'research_only': True, 'decision': 'NO_TRADE',
@@ -711,17 +717,3 @@ async def supabase_history_sync():
     return {**base,'status':'READBACK_VERIFIED' if verified else 'ACTION_REQUIRED',
             'all_sessions_readback_verified':verified,'sessions':entries,
             'note':'Readback is not a restart durability test; signal engine not certified'}
-
-
-@app.get('/api/supabase-history/verify')
-async def supabase_history_verify():
-    """Read-only audit of the four latest completed sessions, with no sync/write."""
-    from supabase_history import audit_stored_sessions
-    key = os.getenv('NIFTY_INSTRUMENT_KEY', KEY)
-    days = [d.isoformat() for d in recent_completed_sessions()]
-    audit = await audit_stored_sessions(key, days)
-    return {'version': '0.4.0-dev4', 'research_only': True,
-            'automatic_trading': False, 'signal_ready': False, 'decision': 'NO_TRADE',
-            'read_only': True, 'broker_data_independently_verified': False,
-            'restart_durability_certified': False, **audit,
-            'note': 'Checks stored data without rewriting. Cross-boot durability requires comparing saved records from a known earlier boot; broker authenticity is separate.'}
