@@ -185,9 +185,18 @@ class OptionSubscription:
                     self.last_error = None
                     backoff = 2
                     consecutive_timeouts = 0
+                    last_matching_monotonic = time.monotonic()
                     while self.key == key and self.generation == connection_generation and market_open():
+                        # Receive activity from OTHER contracts must not keep a dead
+                        # selected-contract subscription alive indefinitely.
+                        # Use monotonic time, not the wall clock, for liveness.
+                        elapsed = max(0.0, time.monotonic() - last_matching_monotonic)
+                        if elapsed >= 30:
+                            self.last_error = 'SelectedContractFeedTimeout'
+                            self.last_frame_status = 'SELECTED_CONTRACT_FEED_TIMEOUT'
+                            break
                         try:
-                            raw = await asyncio.wait_for(ws.recv(), timeout=10)
+                            raw = await asyncio.wait_for(ws.recv(), timeout=min(10, max(0.001, 30 - elapsed)))
                         except asyncio.TimeoutError:
                             self.received_at = None
                             self.last_depth = None
@@ -204,6 +213,7 @@ class OptionSubscription:
                         matched = self.observe_frame(raw, expected_key=key, generation=connection_generation)
                         if matched:
                             consecutive_timeouts = 0
+                            last_matching_monotonic = time.monotonic()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
