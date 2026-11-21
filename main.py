@@ -807,4 +807,4 @@ async def option_depth_correlation_status():
                 *([] if sub['instrument_key'] else ['OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED']),
                 *([] if active else ['WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED']),
                 *([] if sub['depth_decoded'] else ['OPTION_DEPTH_PROTOBUF_NOT_VALIDATED']), *result['reasons']])),
-            'warning': 'Full-mode contract feed observation is NOT decoded or exchange-timestamp-certified; no live option quote certification.'}
+            'warning': 'Depth decoding, when present, is an unverified observation; exchange BBO timestamp and live option quote certification remain pending.'}

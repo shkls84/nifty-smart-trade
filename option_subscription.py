@@ -67,6 +67,7 @@ class OptionSubscription:
         self.feed_received_at = None
         self.last_depth = None
         self.last_error = None
+        self.last_frame_status = None
         self.task = None
 
     def select(self, key):
@@ -77,6 +78,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_frame_status = None
             self.generation += 1
             self.status = 'candidate_selected' if key else 'no_candidate'
 
@@ -91,7 +93,47 @@ class OptionSubscription:
                 'observed_top_book': self.last_depth if age is not None and 0 <= age <= 10 and self.status == 'connected' else None,
                 'exchange_bid_ask_timestamp_verified': False,
                 'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
-                'last_error_type': self.last_error}
+                'last_error_type': self.last_error,
+                'last_frame_status': self.last_frame_status}
+
+    def observe_frame(self, raw, *, expected_key, generation, now=None):
+        """Consume one binary frame only for the current connection and contract.
+
+        An unrelated instrument frame is not evidence that the selected book is
+        stale; a malformed matching frame invalidates the previous book.  No
+        observation authorizes a trade or verifies an exchange timestamp.
+        """
+        if (self.key != expected_key or self.generation != generation
+                or self.status != 'connected'):
+            return False
+        if not isinstance(raw, bytes):
+            self.last_frame_status = 'NON_BINARY_FRAME_IGNORED'
+            return False
+        try:
+            matching = feed_contains_contract(raw, expected_key)
+        except (ValueError, UnicodeError, OverflowError):
+            self.last_frame_status = 'MALFORMED_PROTOBUF'
+            self.received_at = None
+            self.last_depth = None
+            return False
+        if not matching:
+            self.last_frame_status = 'UNRELATED_OR_EMPTY_FEED'
+            return False
+        observed = time.time() if now is None else now
+        self.feed_received_at = observed
+        try:
+            depth = decode_option_top_book(raw, expected_key)
+        except (ValueError, UnicodeError, OverflowError):
+            depth = None
+        if depth is None:
+            self.last_depth = None
+            self.received_at = None
+            self.last_frame_status = 'MATCHING_FEED_DEPTH_UNDECODABLE'
+            return True
+        self.last_depth = depth
+        self.received_at = observed
+        self.last_frame_status = 'MATCHING_FEED_DEPTH_DECODED_UNVERIFIED'
+        return True
 
     async def run(self):
         backoff = 2
@@ -116,6 +158,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_frame_status = None
             try:
                 self.status = 'connecting'
                 async with httpx.AsyncClient(timeout=15) as client:
@@ -130,6 +173,7 @@ class OptionSubscription:
                     await ws.send(json.dumps({'guid': str(uuid.uuid4()), 'method': 'sub',
                         'data': {'mode': 'full', 'instrumentKeys': [key]}}).encode())
                     self.status = 'connected'
+                    connection_generation = self.generation
                     self.last_error = None
                     backoff = 2
                     while self.key == key and market_open():
@@ -140,20 +184,7 @@ class OptionSubscription:
                             self.last_depth = None
                             self.feed_received_at = None
                             continue
-                        if isinstance(raw, bytes):
-                            try:
-                                if feed_contains_contract(raw, key):
-                                    self.feed_received_at = time.time()
-                                    depth = decode_option_top_book(raw, key)
-                                    if depth is not None:
-                                        self.last_depth = depth
-                                        self.received_at = time.time()
-                                    else:
-                                        self.last_depth = None
-                                        self.received_at = None
-                            except (ValueError, UnicodeError):
-                                self.received_at = None
-                                self.last_depth = None
+                        self.observe_frame(raw, expected_key=key, generation=connection_generation)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -162,6 +193,7 @@ class OptionSubscription:
             self.feed_received_at = None
             self.last_depth = None
             self.status = 'disconnected'
+            self.last_frame_status = None
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30)
 
