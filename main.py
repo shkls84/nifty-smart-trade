@@ -762,3 +762,25 @@ async def supabase_history_sync():
     return {**base,'status':'READBACK_VERIFIED' if verified else 'ACTION_REQUIRED',
             'all_sessions_readback_verified':verified,'sessions':entries,
             'note':'Readback is not a restart durability test; signal engine not certified'}
+
+@app.get('/api/option-depth-correlation-status')
+async def option_depth_correlation_status():
+    """Read-only report of option-depth integration readiness.
+
+    The current stream subscribes to NIFTY index LTPC, not an option full-depth
+    contract. Never infer option-depth readiness from index stream health.
+    """
+    from option_depth_correlation import correlate
+    from upstox_stream import stream
+    result = correlate(None, None, expected_instrument_key='UNSUBSCRIBED_OPTION_CONTRACT')
+    return {'version': app.version, 'research_only': True,
+            'automatic_trading': False, 'decision': 'NO_TRADE',
+            'option_depth_subscription_active': False,
+            'index_stream_connection': stream.status,
+            'quote_verified': False,
+            'stage': 'option_depth_subscription_pending',
+            'blockers': list(dict.fromkeys([
+                'OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED',
+                'WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED',
+                *result['reasons']])),
+            'warning': 'Index LTPC is not option depth; no live option quote certification.'}
