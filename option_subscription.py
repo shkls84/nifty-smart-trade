@@ -155,6 +155,7 @@ class OptionSubscription:
                 continue
             key = self.key
             self.generation += 1
+            connection_generation = self.generation
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
@@ -168,12 +169,19 @@ class OptionSubscription:
                     uri = response.json()['data']['authorized_redirect_uri']
                 if not isinstance(uri, str) or not uri.startswith('wss://'):
                     raise ValueError('Invalid WebSocket authorization URL')
+                # Candidate may change while broker authorization is in flight.
+                # Never subscribe an obsolete key after the selection generation changes.
+                if self.key != key or self.generation != connection_generation:
+                    continue
                 async with websockets.connect(uri, open_timeout=15, ping_interval=20,
                         ping_timeout=20, max_size=2_000_000) as ws:
+                    if self.key != key or self.generation != connection_generation:
+                        continue
                     await ws.send(json.dumps({'guid': str(uuid.uuid4()), 'method': 'sub',
                         'data': {'mode': 'full', 'instrumentKeys': [key]}}).encode())
+                    if self.key != key or self.generation != connection_generation:
+                        continue
                     self.status = 'connected'
-                    connection_generation = self.generation
                     self.last_error = None
                     backoff = 2
                     while self.key == key and market_open():
