@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from upstox import get_json
+from quote_provenance import audit as quote_provenance_audit
 import os
 
 router = APIRouter(prefix='/api/paper', tags=['paper-research'])
@@ -80,8 +81,12 @@ def validate_chain_quote(rows, option_type, strike, expiry, *, observed_at=None)
     if len(matching) != 1:
         return {'quote_usable': False, 'quote_verified': False, 'reasons': ['STRIKE_NOT_UNIQUELY_FOUND']}
     row = matching[0]
-    side = row.get('call_options' if option_type == 'CE' else 'put_options') or {}
-    md = side.get('market_data') or {}
+    side = row.get('call_options' if option_type == 'CE' else 'put_options')
+    if not isinstance(side, dict):
+        side = {}
+    md = side.get('market_data')
+    if not isinstance(md, dict):
+        md = {}
     bid, ask = _number(md.get('bid_price')), _number(md.get('ask_price'))
     volume, oi = _number(md.get('volume')), _number(md.get('oi'))
     reasons = []
@@ -95,6 +100,10 @@ def validate_chain_quote(rows, option_type, strike, expiry, *, observed_at=None)
     if oi is None or oi <= 0:
         reasons.append('NO_OPEN_INTEREST')
     now = observed_at or datetime.now(timezone.utc)
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        raise ValueError('observed_at must be a timezone-aware datetime')
+    if not isinstance(expiry, date) or isinstance(expiry, datetime):
+        raise ValueError('expiry must be a date')
     if expiry < now.astimezone(ZoneInfo('Asia/Kolkata')).date():
         reasons.append('EXPIRED_CONTRACT')
     exchange_timestamp, timestamp_reasons = _timestamp_quality(md, now)
@@ -105,6 +114,7 @@ def validate_chain_quote(rows, option_type, strike, expiry, *, observed_at=None)
             'volume': volume, 'open_interest': oi,
             'received_at': now.isoformat(), 'exchange_timestamp': exchange_timestamp,
             'received_at_is_exchange_timestamp': False,
+            'provenance_audit': quote_provenance_audit(md, now),
             'research_only': True, 'decision': 'NO_TRADE'}
 
 
