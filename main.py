@@ -266,6 +266,50 @@ def summarize_chain(rows):
             'total_call_oi':call_oi,'total_put_oi':put_oi,'aggregate_pcr':round(put_oi/call_oi,3) if call_oi>0 else None,
             'warnings':['Quotes may be stale outside trading hours','Aggregate PCR is not a directional signal']}
 
+async def _warmup_mtf_diagnostics():
+    """Fetch previous broker sessions plus today, fail closed on incomplete sources."""
+    from mtf_warmup import build_warmup
+    from zoneinfo import ZoneInfo
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(ZoneInfo('Asia/Kolkata')).date()
+    dates = recent_completed_sessions(today, count=3)
+    sessions = []
+    failures = []
+    for day in dates:
+        try:
+            sessions.append((await fetch_candles(1, day))['candles'])
+        except Exception as exc:
+            failures.append({'date': str(day), 'interval': 1, 'error_type': type(exc).__name__})
+    try:
+        sessions.append((await fetch_candles(1))['candles'])
+    except Exception as exc:
+        sessions.append([])
+        failures.append({'date': str(today), 'interval': 1, 'error_type': type(exc).__name__})
+    direct = {}
+    for interval in (5, 15):
+        rows = []
+        complete = True
+        for day in dates:
+            try:
+                rows.extend((await fetch_candles(interval, day))['candles'])
+            except Exception as exc:
+                complete = False
+                failures.append({'date': str(day), 'interval': interval, 'error_type': type(exc).__name__})
+        try:
+            rows.extend((await fetch_candles(interval))['candles'])
+        except Exception as exc:
+            complete = False
+            failures.append({'date': str(today), 'interval': interval, 'error_type': type(exc).__name__})
+        direct[interval] = rows if complete else None
+    result = build_warmup(sessions, direct[5], direct[15], now=now)
+    result['warmup']['requested_previous_sessions'] = [str(d) for d in dates]
+    result['warmup']['fetch_failures'] = failures
+    if failures:
+        result['independently_reconciled'] = False
+        result['quality']['quality_flags'] = list(dict.fromkeys(
+            result['quality']['quality_flags'] + ['HISTORICAL_SOURCE_INCOMPLETE']))
+    return result
+
 @app.get('/api/manual-signal-diagnostics')
 async def manual_signal_diagnostics(expiry_date: date | None = None):
     """Broker-fed read-only diagnostic; never authorizes an order."""
@@ -276,11 +320,12 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
             raise HTTPException(503, 'No valid broker-listed option expiry available')
         expiry_date = date.fromisoformat(discovered['selected_expiry'])
     _reject_expired_expiry(expiry_date)
-    payload = await fetch_candles(1)
-    mtf = build_timeframes(completed_candles(payload['candles'], 1))
+    mtf = await _warmup_mtf_diagnostics()
     chain = await option_chain(expiry_date)
     result = assess(mtf, chain.get('data'), expiry_date)
-    result['version'] = '0.4.0-R1-combined'
+    result['version'] = '0.4.0-R1-combined-warmup1'
+    result['warmup'] = mtf.get('warmup')
+    result['reconciliation'] = mtf.get('reconciliation')
     return result
 
 @app.get('/api/auto-trade-plan')
