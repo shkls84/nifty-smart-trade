@@ -802,9 +802,9 @@ async def option_depth_correlation_status():
             'option_subscription': sub,
             'index_stream_connection': stream.status,
             'quote_verified': False,
-            'stage': 'option_full_feed_observed_unverified' if active else 'option_depth_subscription_pending',
+            'stage': 'option_depth_decoded_timestamp_unverified' if sub['depth_decoded'] else ('option_full_feed_observed_unverified' if active else 'option_depth_subscription_pending'),
             'blockers': list(dict.fromkeys([
                 *([] if sub['instrument_key'] else ['OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED']),
                 *([] if active else ['WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED']),
-                'OPTION_DEPTH_PROTOBUF_NOT_VALIDATED', *result['reasons']])),
+                *([] if sub['depth_decoded'] else ['OPTION_DEPTH_PROTOBUF_NOT_VALIDATED']), *result['reasons']])),
             'warning': 'Full-mode contract feed observation is NOT decoded or exchange-timestamp-certified; no live option quote certification.'}
