@@ -34,7 +34,7 @@ def resolve_contract(rows, *, expiry, strike, side):
         if str(row.get('instrument_type') or row.get('option_type') or '').upper() != side:
             continue
         key = row.get('instrument_key')
-        if isinstance(key, str) and key.startswith('NSE_FO|'):
+        if isinstance(key, str) and key.startswith('NSE_FO|') and key[7:].strip() == key[7:] and key[7:]:
             matches.append(key)
     return matches[0] if len(matches) == 1 else None
 
@@ -75,7 +75,8 @@ class OptionSubscription:
         self.task = None
 
     def select(self, key):
-        if key is not None and (not isinstance(key, str) or not key.startswith('NSE_FO|')):
+        if key is not None and (not isinstance(key, str) or not key.startswith('NSE_FO|')
+                                or not key[7:] or key[7:].strip() != key[7:]):
             raise ValueError('Broker-listed NSE_FO instrument key required')
         if key != self.key:
             self.key = key
