@@ -64,6 +64,7 @@ class OptionSubscription:
         self.status = 'no_candidate'
         self.generation = 0
         self.received_at = None
+        self.feed_received_at = None
         self.last_depth = None
         self.last_error = None
         self.task = None
@@ -74,18 +75,20 @@ class OptionSubscription:
         if key != self.key:
             self.key = key
             self.received_at = None
+            self.feed_received_at = None
             self.last_depth = None
             self.generation += 1
             self.status = 'candidate_selected' if key else 'no_candidate'
 
     def snapshot(self):
         age = time.time() - self.received_at if self.received_at is not None else None
+        feed_age = time.time() - self.feed_received_at if self.feed_received_at is not None else None
         return {'instrument_key': self.key, 'subscription_mode': 'full' if self.key else None,
                 'connection': self.status, 'connection_generation': self.generation,
-                'feed_seen': age is not None and age <= 10 and self.status == 'connected',
-                'feed_age_seconds': round(age, 2) if age is not None else None,
-                'depth_decoded': self.last_depth is not None and age is not None and age <= 10 and self.status == 'connected',
-                'observed_top_book': self.last_depth if age is not None and age <= 10 and self.status == 'connected' else None,
+                'feed_seen': feed_age is not None and 0 <= feed_age <= 10 and self.status == 'connected',
+                'feed_age_seconds': round(feed_age, 2) if feed_age is not None else None,
+                'depth_decoded': self.last_depth is not None and age is not None and 0 <= age <= 10 and self.status == 'connected',
+                'observed_top_book': self.last_depth if age is not None and 0 <= age <= 10 and self.status == 'connected' else None,
                 'exchange_bid_ask_timestamp_verified': False,
                 'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
                 'last_error_type': self.last_error}
@@ -95,6 +98,7 @@ class OptionSubscription:
         while True:
             if not self.key or not market_open():
                 self.status = 'market_closed' if self.key else 'no_candidate'
+                self.feed_received_at = None
                 self.received_at = None
                 self.last_depth = None
                 await asyncio.sleep(2)
@@ -102,11 +106,15 @@ class OptionSubscription:
             token = os.getenv('UPSTOX_ACCESS_TOKEN', '').strip()
             if not token:
                 self.status = 'token_missing'
+                self.feed_received_at = None
+                self.received_at = None
+                self.last_depth = None
                 await asyncio.sleep(15)
                 continue
             key = self.key
             self.generation += 1
             self.received_at = None
+            self.feed_received_at = None
             self.last_depth = None
             try:
                 self.status = 'connecting'
@@ -129,21 +137,29 @@ class OptionSubscription:
                             raw = await asyncio.wait_for(ws.recv(), timeout=10)
                         except asyncio.TimeoutError:
                             self.received_at = None
+                            self.last_depth = None
+                            self.feed_received_at = None
                             continue
                         if isinstance(raw, bytes):
                             try:
                                 if feed_contains_contract(raw, key):
+                                    self.feed_received_at = time.time()
                                     depth = decode_option_top_book(raw, key)
                                     if depth is not None:
                                         self.last_depth = depth
                                         self.received_at = time.time()
+                                    else:
+                                        self.last_depth = None
+                                        self.received_at = None
                             except (ValueError, UnicodeError):
                                 self.received_at = None
+                                self.last_depth = None
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 self.last_error = type(exc).__name__
             self.received_at = None
+            self.feed_received_at = None
             self.last_depth = None
             self.status = 'disconnected'
             await asyncio.sleep(backoff)
