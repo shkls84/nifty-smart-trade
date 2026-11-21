@@ -198,8 +198,12 @@ class OptionSubscription:
                                 self.last_error = 'WebSocketReceiveTimeout'
                                 break  # Re-authorize and reconnect; never reuse stale depth.
                             continue
-                        consecutive_timeouts = 0
-                        self.observe_frame(raw, expected_key=key, generation=connection_generation)
+                        # Unrelated frames or malformed payloads are not liveness
+                        # evidence for the selected option contract.  Do not reset
+                        # the timeout budget unless its own feed is observed.
+                        matched = self.observe_frame(raw, expected_key=key, generation=connection_generation)
+                        if matched:
+                            consecutive_timeouts = 0
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
