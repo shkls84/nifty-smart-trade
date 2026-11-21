@@ -1,0 +1,152 @@
+"""Read-only Upstox V3 option-contract full-mode subscription.
+
+A broker-listed exact contract is required. Protobuf feed presence is not a
+verified bid/ask snapshot. No orders, prices, or trade authorization emitted.
+"""
+import asyncio
+import json
+import os
+import time
+import uuid
+from contextlib import suppress
+from datetime import datetime, timezone
+
+import httpx
+import websockets
+from upstox_stream import _fields, market_open
+
+
+def resolve_contract(rows, *, expiry, strike, side):
+    """Resolve an unambiguous broker-listed FO instrument key; never synthesize one."""
+    if side not in ('CE', 'PE') or not isinstance(rows, list):
+        return None
+    matches = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            same_strike = abs(float(row.get('strike_price')) - float(strike)) < 0.001
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if not same_strike or str(row.get('expiry') or row.get('expiry_date')) != str(expiry):
+            continue
+        if str(row.get('instrument_type') or row.get('option_type') or '').upper() != side:
+            continue
+        key = row.get('instrument_key')
+        if isinstance(key, str) and key.startswith('NSE_FO|'):
+            matches.append(key)
+    return matches[0] if len(matches) == 1 else None
+
+
+def feed_contains_contract(payload, expected_key):
+    """Inspect FeedResponse map keys without interpreting undocumented depth fields."""
+    if not isinstance(payload, bytes) or not expected_key:
+        return False
+    for field, wire, entry in _fields(payload):
+        if field != 2 or wire != 2:
+            continue
+        key = None
+        feed_present = False
+        for f, w, value in _fields(entry):
+            if f == 1 and w == 2:
+                key = value.decode('utf-8')
+            elif f == 2 and w == 2 and value:
+                feed_present = True
+        if key == expected_key and feed_present:
+            return True
+    return False
+
+
+class OptionSubscription:
+    def __init__(self):
+        self.key = None
+        self.status = 'no_candidate'
+        self.generation = 0
+        self.received_at = None
+        self.last_error = None
+        self.task = None
+
+    def select(self, key):
+        if key is not None and (not isinstance(key, str) or not key.startswith('NSE_FO|')):
+            raise ValueError('Broker-listed NSE_FO instrument key required')
+        if key != self.key:
+            self.key = key
+            self.received_at = None
+            self.generation += 1
+            self.status = 'candidate_selected' if key else 'no_candidate'
+
+    def snapshot(self):
+        age = time.time() - self.received_at if self.received_at is not None else None
+        return {'instrument_key': self.key, 'subscription_mode': 'full' if self.key else None,
+                'connection': self.status, 'connection_generation': self.generation,
+                'feed_seen': age is not None and age <= 10 and self.status == 'connected',
+                'feed_age_seconds': round(age, 2) if age is not None else None,
+                'depth_decoded': False, 'exchange_bid_ask_timestamp_verified': False,
+                'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
+                'last_error_type': self.last_error}
+
+    async def run(self):
+        backoff = 2
+        while True:
+            if not self.key or not market_open():
+                self.status = 'market_closed' if self.key else 'no_candidate'
+                self.received_at = None
+                await asyncio.sleep(2)
+                continue
+            token = os.getenv('UPSTOX_ACCESS_TOKEN', '').strip()
+            if not token:
+                self.status = 'token_missing'
+                await asyncio.sleep(15)
+                continue
+            key = self.key
+            self.generation += 1
+            self.received_at = None
+            try:
+                self.status = 'connecting'
+                async with httpx.AsyncClient(timeout=15) as client:
+                    response = await client.get('https://api.upstox.com/v3/feed/market-data-feed/authorize',
+                        headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'})
+                    response.raise_for_status()
+                    uri = response.json()['data']['authorized_redirect_uri']
+                if not isinstance(uri, str) or not uri.startswith('wss://'):
+                    raise ValueError('Invalid WebSocket authorization URL')
+                async with websockets.connect(uri, open_timeout=15, ping_interval=20,
+                        ping_timeout=20, max_size=2_000_000) as ws:
+                    await ws.send(json.dumps({'guid': str(uuid.uuid4()), 'method': 'sub',
+                        'data': {'mode': 'full', 'instrumentKeys': [key]}}).encode())
+                    self.status = 'connected'
+                    self.last_error = None
+                    backoff = 2
+                    while self.key == key and market_open():
+                        try:
+                            raw = await asyncio.wait_for(ws.recv(), timeout=10)
+                        except asyncio.TimeoutError:
+                            self.received_at = None
+                            continue
+                        if isinstance(raw, bytes):
+                            try:
+                                if feed_contains_contract(raw, key):
+                                    self.received_at = time.time()
+                            except (ValueError, UnicodeError):
+                                self.received_at = None
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.last_error = type(exc).__name__
+            self.received_at = None
+            self.status = 'disconnected'
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30)
+
+    async def start(self):
+        if self.task is None or self.task.done():
+            self.task = asyncio.create_task(self.run())
+
+    async def stop(self):
+        if self.task:
+            self.task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.task
+            self.task = None
+
+option_subscription = OptionSubscription()

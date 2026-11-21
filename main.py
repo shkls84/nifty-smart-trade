@@ -31,10 +31,14 @@ app.include_router(paper_observation_router)
 @app.on_event('startup')
 async def on_startup():
     await start_stream()
+    from option_subscription import option_subscription
+    await option_subscription.start()
 
 @app.on_event('shutdown')
 async def on_shutdown():
     await stop_stream()
+    from option_subscription import option_subscription
+    await option_subscription.stop()
 KEY = 'NSE_INDEX|Nifty 50'
 
 def recent_completed_sessions(today=None, count=4):
@@ -326,6 +330,22 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
     result['version'] = '0.4.0-R1-combined-warmup1'
     result['warmup'] = mtf.get('warmup')
     result['reconciliation'] = mtf.get('reconciliation')
+    # Candidate observation only: resolve the exact broker-listed contract.
+    # A subscription is not a verified quote or a trade authorization.
+    from option_subscription import option_subscription, resolve_contract
+    if result.get('candidate_side') and result.get('strike') is not None:
+        try:
+            contracts = await get_json('/v2/option/contract',
+                {'instrument_key': os.getenv('NIFTY_INSTRUMENT_KEY', KEY)})
+            contract_key = resolve_contract(contracts.get('data'), expiry=expiry_date,
+                strike=result['strike'], side=result['candidate_side'])
+            option_subscription.select(contract_key)
+        except Exception as exc:
+            option_subscription.select(None)
+            result['option_subscription_error_type'] = type(exc).__name__
+    else:
+        option_subscription.select(None)
+    result['option_subscription'] = option_subscription.snapshot()
     return result
 
 @app.get('/api/auto-trade-plan')
@@ -772,15 +792,19 @@ async def option_depth_correlation_status():
     """
     from option_depth_correlation import correlate
     from upstox_stream import stream
-    result = correlate(None, None, expected_instrument_key='UNSUBSCRIBED_OPTION_CONTRACT')
+    from option_subscription import option_subscription
+    sub = option_subscription.snapshot()
+    result = correlate(None, None, expected_instrument_key=sub['instrument_key'] or 'UNSUBSCRIBED_OPTION_CONTRACT')
+    active = sub['connection'] == 'connected' and sub['feed_seen']
     return {'version': app.version, 'research_only': True,
             'automatic_trading': False, 'decision': 'NO_TRADE',
-            'option_depth_subscription_active': False,
+            'option_depth_subscription_active': active,
+            'option_subscription': sub,
             'index_stream_connection': stream.status,
             'quote_verified': False,
-            'stage': 'option_depth_subscription_pending',
+            'stage': 'option_full_feed_observed_unverified' if active else 'option_depth_subscription_pending',
             'blockers': list(dict.fromkeys([
-                'OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED',
-                'WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED',
-                *result['reasons']])),
-            'warning': 'Index LTPC is not option depth; no live option quote certification.'}
+                *([] if sub['instrument_key'] else ['OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED']),
+                *([] if active else ['WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED']),
+                'OPTION_DEPTH_PROTOBUF_NOT_VALIDATED', *result['reasons']])),
+            'warning': 'Full-mode contract feed observation is NOT decoded or exchange-timestamp-certified; no live option quote certification.'}
