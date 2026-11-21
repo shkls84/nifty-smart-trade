@@ -95,6 +95,10 @@ class OptionSubscription:
     def snapshot(self):
         age = time.time() - self.received_at if self.received_at is not None else None
         feed_age = time.time() - self.feed_received_at if self.feed_received_at is not None else None
+        # A market-close transition can occur between worker polling cycles.
+        # Expose a separate fail-closed display gate; legacy raw observation
+        # fields remain unchanged for diagnostics and existing clients.
+        session_open = market_open()
         live = self.status == 'connected' and self.connection_started_monotonic is not None
         elapsed = max(0.0, time.monotonic() - (self.last_matching_monotonic if self.last_matching_monotonic is not None else self.connection_started_monotonic)) if live else None
         return {'instrument_key': self.key, 'subscription_mode': 'full' if self.key else None,
@@ -103,6 +107,8 @@ class OptionSubscription:
                 'feed_age_seconds': round(feed_age, 2) if feed_age is not None else None,
                 'depth_decoded': self.last_depth is not None and age is not None and 0 <= age <= 10 and self.status == 'connected',
                 'observed_top_book': self.last_depth if age is not None and 0 <= age <= 10 and self.status == 'connected' else None,
+                'market_session_open_at_snapshot': session_open,
+                'depth_safe_to_display': bool(session_open and live and self.last_depth is not None and age is not None and 0 <= age <= 10),
                 'exchange_bid_ask_timestamp_verified': False,
                 'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
                 'last_error_type': self.last_error,
