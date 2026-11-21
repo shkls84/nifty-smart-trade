@@ -794,8 +794,20 @@ async def option_depth_correlation_status():
     from upstox_stream import stream
     from option_subscription import option_subscription
     sub = option_subscription.snapshot()
+    # Do not classify missing market-closed observations as an observed contract
+    # mismatch or an invalid quote. Those checks have not run yet.
     result = correlate(None, None, expected_instrument_key=sub['instrument_key'] or 'UNSUBSCRIBED_OPTION_CONTRACT')
     active = sub['connection'] == 'connected' and sub['feed_seen']
+    pending_checks = list(dict.fromkeys(result['reasons']))
+    not_observed = {'OPTION_CONTRACT_KEY_MISMATCH', 'WEBSOCKET_BID_ASK_INVALID',
+                    'REST_BID_ASK_INVALID'}
+    if not sub['depth_decoded']:
+        pending_checks = [reason for reason in pending_checks if reason not in not_observed]
+    blockers = list(dict.fromkeys([
+        *([] if sub['instrument_key'] else ['OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED']),
+        *([] if active else ['WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED']),
+        *([] if sub['depth_decoded'] else ['OPTION_DEPTH_PROTOBUF_NOT_VALIDATED']),
+        *pending_checks]))
     return {'version': app.version, 'research_only': True,
             'automatic_trading': False, 'decision': 'NO_TRADE',
             'option_depth_subscription_active': active,
@@ -803,8 +815,7 @@ async def option_depth_correlation_status():
             'index_stream_connection': stream.status,
             'quote_verified': False,
             'stage': 'option_depth_decoded_timestamp_unverified' if sub['depth_decoded'] else ('option_full_feed_observed_unverified' if active else 'option_depth_subscription_pending'),
-            'blockers': list(dict.fromkeys([
-                *([] if sub['instrument_key'] else ['OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED']),
-                *([] if active else ['WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED']),
-                *([] if sub['depth_decoded'] else ['OPTION_DEPTH_PROTOBUF_NOT_VALIDATED']), *result['reasons']])),
+            'evidence_status': 'DEPTH_OBSERVED_UNVERIFIED' if sub['depth_decoded'] else 'DEPTH_NOT_OBSERVED',
+            'checks_not_yet_observable': sorted(not_observed) if not sub['depth_decoded'] else [],
+            'blockers': blockers,
             'warning': 'Depth decoding, when present, is an unverified observation; exchange BBO timestamp and live option quote certification remain pending.'}
