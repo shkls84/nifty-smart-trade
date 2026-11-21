@@ -84,6 +84,7 @@ class OptionSubscription:
             self.feed_received_at = None
             self.last_depth = None
             self.last_frame_status = None
+            self.last_error = None  # Previous contract errors must not follow a new selection.
             self.matching_frames = 0
             self.unrelated_frames = 0
             self.connection_started_monotonic = None
