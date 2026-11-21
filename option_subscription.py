@@ -68,6 +68,10 @@ class OptionSubscription:
         self.last_depth = None
         self.last_error = None
         self.last_frame_status = None
+        self.matching_frames = 0
+        self.unrelated_frames = 0
+        self.connection_started_monotonic = None
+        self.last_matching_monotonic = None
         self.task = None
 
     def select(self, key):
@@ -79,12 +83,18 @@ class OptionSubscription:
             self.feed_received_at = None
             self.last_depth = None
             self.last_frame_status = None
+            self.matching_frames = 0
+            self.unrelated_frames = 0
+            self.connection_started_monotonic = None
+            self.last_matching_monotonic = None
             self.generation += 1
             self.status = 'candidate_selected' if key else 'no_candidate'
 
     def snapshot(self):
         age = time.time() - self.received_at if self.received_at is not None else None
         feed_age = time.time() - self.feed_received_at if self.feed_received_at is not None else None
+        live = self.status == 'connected' and self.connection_started_monotonic is not None
+        elapsed = max(0.0, time.monotonic() - (self.last_matching_monotonic if self.last_matching_monotonic is not None else self.connection_started_monotonic)) if live else None
         return {'instrument_key': self.key, 'subscription_mode': 'full' if self.key else None,
                 'connection': self.status, 'connection_generation': self.generation,
                 'feed_seen': feed_age is not None and 0 <= feed_age <= 10 and self.status == 'connected',
@@ -94,7 +104,12 @@ class OptionSubscription:
                 'exchange_bid_ask_timestamp_verified': False,
                 'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
                 'last_error_type': self.last_error,
-                'last_frame_status': self.last_frame_status}
+                'last_frame_status': self.last_frame_status,
+                'selected_contract_matching_frames': self.matching_frames,
+                'unrelated_or_empty_frames': self.unrelated_frames,
+                'seconds_since_selected_feed_or_connect': round(elapsed, 2) if elapsed is not None else None,
+                'selected_feed_deadline_seconds_remaining': round(max(0.0, 30 - elapsed), 2) if elapsed is not None else None,
+                'selected_feed_liveness_verified': bool(live and self.last_matching_monotonic is not None and elapsed is not None and elapsed <= 10)}
 
     def observe_frame(self, raw, *, expected_key, generation, now=None):
         """Consume one binary frame only for the current connection and contract.
@@ -117,10 +132,13 @@ class OptionSubscription:
             self.last_depth = None
             return False
         if not matching:
+            self.unrelated_frames += 1
             self.last_frame_status = 'UNRELATED_OR_EMPTY_FEED'
             return False
         observed = time.time() if now is None else now
         self.feed_received_at = observed
+        self.matching_frames += 1
+        self.last_matching_monotonic = time.monotonic()
         try:
             depth = decode_option_top_book(raw, expected_key)
         except (ValueError, UnicodeError, OverflowError):
@@ -160,6 +178,10 @@ class OptionSubscription:
             self.feed_received_at = None
             self.last_depth = None
             self.last_frame_status = None
+            self.matching_frames = 0
+            self.unrelated_frames = 0
+            self.connection_started_monotonic = None
+            self.last_matching_monotonic = None
             try:
                 self.status = 'connecting'
                 async with httpx.AsyncClient(timeout=15) as client:
@@ -182,10 +204,11 @@ class OptionSubscription:
                     if self.key != key or self.generation != connection_generation:
                         continue
                     self.status = 'connected'
+                    self.connection_started_monotonic = time.monotonic()
                     self.last_error = None
                     backoff = 2
                     consecutive_timeouts = 0
-                    last_matching_monotonic = time.monotonic()
+                    last_matching_monotonic = self.connection_started_monotonic
                     while self.key == key and self.generation == connection_generation and market_open():
                         # Receive activity from OTHER contracts must not keep a dead
                         # selected-contract subscription alive indefinitely.
@@ -213,7 +236,7 @@ class OptionSubscription:
                         matched = self.observe_frame(raw, expected_key=key, generation=connection_generation)
                         if matched:
                             consecutive_timeouts = 0
-                            last_matching_monotonic = time.monotonic()
+                            last_matching_monotonic = self.last_matching_monotonic
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -221,6 +244,8 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.connection_started_monotonic = None
+            self.last_matching_monotonic = None
             # A newer selection owns the status; the obsolete socket must not overwrite it.
             if self.key == key and self.generation == connection_generation:
                 self.status = 'disconnected'
