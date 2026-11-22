@@ -248,7 +248,11 @@ class OptionSubscription:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                self.last_error = type(exc).__name__
+                if self.key == key and self.generation == connection_generation:
+                    self.last_error = type(exc).__name__
+            # An obsolete worker must not clear the new selection diagnostics.
+            if self.key != key or self.generation != connection_generation:
+                continue
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
