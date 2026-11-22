@@ -33,9 +33,11 @@ async def on_startup():
     await start_stream()
     from option_subscription import option_subscription
     await option_subscription.start()
+    await candidate_refresh.start()
 
 @app.on_event('shutdown')
 async def on_shutdown():
+    await candidate_refresh.stop()
     await stop_stream()
     from option_subscription import option_subscription
     await option_subscription.stop()
@@ -316,6 +318,17 @@ async def _warmup_mtf_diagnostics():
 
 @app.get('/api/manual-signal-diagnostics')
 async def manual_signal_diagnostics(expiry_date: date | None = None):
+    import asyncio
+    from option_subscription import option_subscription
+    async with _candidate_lock:
+        try:
+            return await _manual_signal_diagnostics(expiry_date)
+        except BaseException:
+            option_subscription.select(None)
+            raise
+
+
+async def _manual_signal_diagnostics(expiry_date: date | None = None):
     """Broker-fed read-only diagnostic; never authorizes an order."""
     from manual_signal_engine import assess
     if expiry_date is None:
@@ -347,6 +360,16 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
         option_subscription.select(None)
     result['option_subscription'] = option_subscription.snapshot()
     return result
+
+import asyncio
+from candidate_refresh import CandidateRefresh
+from option_subscription import option_subscription
+_candidate_lock = asyncio.Lock()
+candidate_refresh = CandidateRefresh(manual_signal_diagnostics, lambda: option_subscription.select(None))
+
+@app.get('/api/candidate-refresh-status')
+def candidate_refresh_status():
+    return candidate_refresh.snapshot()
 
 @app.get('/api/auto-trade-plan')
 async def auto_trade_plan():
