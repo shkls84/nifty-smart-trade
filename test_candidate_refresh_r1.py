@@ -41,3 +41,49 @@ def test_close_during_refresh():
     worker = CandidateRefresh(refresh, lambda: calls.append('clear'), lambda: state[0])
     asyncio.run(worker.step())
     assert calls == ['clear'] and worker.status == 'market_closed'
+
+
+def test_timeout_retries_and_recovers():
+    calls = []
+    async def refresh():
+        if not calls:
+            await asyncio.sleep(1)
+        return {'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+    async def scenario():
+        worker = CandidateRefresh(refresh, lambda: calls.append('clear'), lambda: True, timeout=.01)
+        await worker.step()
+        assert worker.snapshot()['planned_delay_seconds'] == 15
+        assert worker.snapshot()['failure_count'] == 1
+        await worker.step()
+        assert worker.snapshot()['success_count'] == 1
+        assert worker.snapshot()['last_successful_refresh']
+        assert worker.last_error is None
+    asyncio.run(scenario())
+
+
+def test_no_candidate_and_error_cadence():
+    async def refresh():
+        return {}
+    async def scenario():
+        worker = CandidateRefresh(refresh, lambda: None, lambda: True)
+        await worker.step()
+        assert worker.snapshot()['no_candidate_count'] == 1
+        assert worker.snapshot()['success_count'] == 0
+        assert worker.snapshot()['planned_delay_seconds'] == 60
+    asyncio.run(scenario())
+
+
+def test_concurrent_steps_serialized():
+    active = 0
+    async def refresh():
+        nonlocal active
+        active += 1
+        assert active == 1
+        await asyncio.sleep(.001)
+        active -= 1
+        return {'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+    async def scenario():
+        worker = CandidateRefresh(refresh, lambda: None, lambda: True)
+        await asyncio.gather(worker.step(), worker.step())
+        assert worker.success_count == 2 and worker.failure_count == 0
+    asyncio.run(scenario())
