@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 from candidate_refresh import CandidateRefresh
 
 
@@ -15,7 +16,7 @@ def test_closed_does_not_fetch():
 
 def test_open_refresh():
     async def refresh():
-        return {'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+        return {'expiry': date.max.isoformat(), 'option_subscription': {'instrument_key': 'NSE_FO|123'}}
     worker = CandidateRefresh(refresh, lambda: None, lambda: True)
     asyncio.run(worker.step())
     assert worker.status == 'candidate_observed'
@@ -37,7 +38,7 @@ def test_close_during_refresh():
     state = [True]
     async def refresh():
         state[0] = False
-        return {'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+        return {'expiry': date.max.isoformat(), 'option_subscription': {'instrument_key': 'NSE_FO|123'}}
     worker = CandidateRefresh(refresh, lambda: calls.append('clear'), lambda: state[0])
     asyncio.run(worker.step())
     assert calls == ['clear'] and worker.status == 'market_closed'
@@ -48,7 +49,7 @@ def test_timeout_retries_and_recovers():
     async def refresh():
         if not calls:
             await asyncio.sleep(1)
-        return {'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+        return {'expiry': date.max.isoformat(), 'option_subscription': {'instrument_key': 'NSE_FO|123'}}
     async def scenario():
         worker = CandidateRefresh(refresh, lambda: calls.append('clear'), lambda: True, timeout=.01)
         await worker.step()
@@ -81,9 +82,46 @@ def test_concurrent_steps_serialized():
         assert active == 1
         await asyncio.sleep(.001)
         active -= 1
-        return {'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+        return {'expiry': date.max.isoformat(), 'option_subscription': {'instrument_key': 'NSE_FO|123'}}
     async def scenario():
         worker = CandidateRefresh(refresh, lambda: None, lambda: True)
         await asyncio.gather(worker.step(), worker.step())
         assert worker.success_count == 2 and worker.failure_count == 0
     asyncio.run(scenario())
+
+
+def test_expired_candidate_rejected():
+    async def refresh():
+        return {'expiry': '2020-01-01', 'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+    calls = []
+    worker = CandidateRefresh(refresh, lambda: calls.append('clear'), lambda: True)
+    asyncio.run(worker.step())
+    assert calls == ['clear'] and not worker.snapshot()['candidate_fresh']
+
+
+def test_candidate_age_and_failure_invalidation():
+    now = [0]
+    calls = []
+    async def refresh():
+        if now[0] >= 120:
+            raise RuntimeError()
+        return {'expiry': date.max.isoformat(), 'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+    async def scenario():
+        worker = CandidateRefresh(refresh, lambda: calls.append('clear'), lambda: True, clock=lambda: now[0])
+        await worker.step()
+        assert worker.snapshot()['candidate_fresh']
+        now[0] = 120
+        assert not worker.snapshot()['candidate_fresh']
+        await worker.step()
+        assert worker.snapshot()['candidate_age_seconds'] is None
+        assert calls
+    asyncio.run(scenario())
+
+
+def test_missing_expiry_rejected():
+    async def refresh():
+        return {'option_subscription': {'instrument_key': 'NSE_FO|123'}}
+    worker = CandidateRefresh(refresh, lambda: None, lambda: True)
+    asyncio.run(worker.step())
+    assert worker.status == 'no_candidate'
+    assert not worker.snapshot()['candidate_fresh']
