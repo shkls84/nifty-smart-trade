@@ -318,11 +318,20 @@ async def _warmup_mtf_diagnostics():
 
 @app.get('/api/manual-signal-diagnostics')
 async def manual_signal_diagnostics(expiry_date: date | None = None):
-    import asyncio
+    async with _candidate_lock:
+        try:
+            result = await _manual_signal_diagnostics(expiry_date)
+            return apply_freshness_gate(result, candidate_refresh)
+        except BaseException:
+            candidate_refresh.invalidate()
+            raise
+
+
+async def _scheduled_candidate_observation():
     from option_subscription import option_subscription
     async with _candidate_lock:
         try:
-            return await _manual_signal_diagnostics(expiry_date)
+            return await _manual_signal_diagnostics()
         except BaseException:
             option_subscription.select(None)
             raise
@@ -363,9 +372,10 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None):
 
 import asyncio
 from candidate_refresh import CandidateRefresh
+from candidate_signal_gate import apply_freshness_gate
 from option_subscription import option_subscription
 _candidate_lock = asyncio.Lock()
-candidate_refresh = CandidateRefresh(manual_signal_diagnostics, lambda: option_subscription.select(None))
+candidate_refresh = CandidateRefresh(_scheduled_candidate_observation, lambda: option_subscription.select(None))
 
 @app.get('/api/candidate-refresh-status')
 def candidate_refresh_status():
@@ -388,6 +398,7 @@ async def auto_trade_plan():
         'target2': None, 'target3': None,
         'confidence': 'UNVERIFIED',
         'blockers': diagnostic.get('blockers', []),
+        'candidate_freshness': diagnostic.get('candidate_freshness'),
         'explanation': diagnostic.get('explanation', 'Validation pending'),
         'parameters': diagnostic.get('parameters', {}),
     }
