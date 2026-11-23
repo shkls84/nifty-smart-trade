@@ -35,3 +35,26 @@ def test_new_contract_clears_old_depth():
     sub.last_depth = {'bid': 10}
     sub.select('NSE_FO|other')
     assert sub.last_depth is None
+
+
+def test_full_depth_multiple_levels_selects_first_best_quote():
+    quote1 = d(2, 100.0) + d(4, 100.5)
+    quote2 = d(2, 99.5) + d(4, 101.0)
+    level = b(1, quote1) + b(1, quote2)
+    raw = b(2, b(1, b'NSE_FO|64489') + b(2, b(2, b(1, b(2, level)))))
+    result = decode_option_top_book(raw, 'NSE_FO|64489')
+    assert result is not None
+    assert result['bid'] == 100.0 and result['ask'] == 100.5
+    assert result['decision'] == 'NO_TRADE'
+    assert result['exchange_bid_ask_timestamp_verified'] is False
+
+def test_multiple_selected_feed_entries_rejected_even_with_depth():
+    raw = frame() + frame()
+    assert decode_option_top_book(raw, 'NSE_FO|64489') is None
+
+def test_malformed_first_level_cannot_fall_back_to_deeper_level():
+    quote1 = d(2, 105.0) + d(4, 100.0)
+    quote2 = d(2, 99.0) + d(4, 101.0)
+    level = b(1, quote1) + b(1, quote2)
+    raw = b(2, b(1, b'NSE_FO|64489') + b(2, b(2, b(1, b(2, level)))))
+    assert decode_option_top_book(raw, 'NSE_FO|64489') is None

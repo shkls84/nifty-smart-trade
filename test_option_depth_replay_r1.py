@@ -83,6 +83,13 @@ class DepthReplayTests(unittest.TestCase):
         self.assertFalse(got['exchange_bid_ask_timestamp_verified'])
         self.assertEqual(got['decision'], 'NO_TRADE')
 
+    def test_repeated_depth_levels_return_first_level(self):
+        quotes = field(1, fixed(2, 83.3) + fixed(4, 84.65)) + field(1, fixed(2, 82.5) + fixed(4, 85.0))
+        raw = field(2, field(1, b'NSE_FO|64489') + field(2, field(2, field(1, field(2, quotes)))))
+        got = decoder.decode_option_top_book(raw, 'NSE_FO|64489')
+        self.assertEqual((got['bid'], got['ask']), (83.3, 84.65))
+        self.assertEqual(got['decision'], 'NO_TRADE')
+
     def test_other_contract_rejected(self):
         self.assertIsNone(decoder.decode_option_top_book(frame('NSE_FO|99999'), 'NSE_FO|64489'))
 

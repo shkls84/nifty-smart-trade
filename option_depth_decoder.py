@@ -33,14 +33,21 @@ def decode_option_top_book(payload, instrument_key):
             feeds = _nested(entry, 2)
             if len(feeds) != 1:
                 return None
+            # A single full-feed contains multiple depth levels. Select the
+            # FIRST level (best bid/ask), never require exactly one level.
+            # Reject ambiguous multiple selected feed/map entries.
             for full in _nested(feeds[0], 2):
                 for market in _nested(full, 1):
                     for level in _nested(market, 2):
-                        for quote in _nested(level, 1):
-                            bid, ask = _price(quote, 2), _price(quote, 4)
-                            if bid is None or ask is None or not all(math.isfinite(v) for v in (bid, ask)) or bid <= 0 or ask < bid:
-                                return None
-                            matches.append((bid, ask))
+                        quotes = _nested(level, 1)
+                        if not quotes:
+                            continue
+                        bid, ask = _price(quotes[0], 2), _price(quotes[0], 4)
+                        if (bid is None or ask is None or
+                                not all(math.isfinite(v) for v in (bid, ask)) or
+                                bid <= 0 or ask < bid):
+                            return None
+                        matches.append((bid, ask))
         if len(matches) != 1:
             return None
         return {'instrument_key': instrument_key, 'bid': matches[0][0], 'ask': matches[0][1],

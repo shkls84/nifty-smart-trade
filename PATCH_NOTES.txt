@@ -1,0 +1,1 @@
+Combined patch for latest (9).zip. Repeated Upstox V3 depth levels handled; first quote is top book; invalid first level rejected. Safety gate unchanged; legacy test aligned to fail-closed behavior. Run python -m pytest -q. Live broker validation still pending. No automatic trading.
