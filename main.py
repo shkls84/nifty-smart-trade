@@ -828,28 +828,57 @@ async def option_depth_correlation_status():
     from upstox_stream import stream
     from option_subscription import option_subscription
     sub = option_subscription.snapshot()
-    # Do not classify missing market-closed observations as an observed contract
-    # mismatch or an invalid quote. Those checks have not run yet.
-    result = correlate(None, None, expected_instrument_key=sub['instrument_key'] or 'UNSUBSCRIBED_OPTION_CONTRACT')
-    active = sub['connection'] == 'connected' and sub['feed_seen']
-    pending_checks = list(dict.fromkeys(result['reasons']))
-    not_observed = {'OPTION_CONTRACT_KEY_MISMATCH', 'WEBSOCKET_BID_ASK_INVALID',
-                    'REST_BID_ASK_INVALID'}
-    if not sub['depth_decoded']:
-        pending_checks = [reason for reason in pending_checks if reason not in not_observed]
-    blockers = list(dict.fromkeys([
-        *([] if sub['instrument_key'] else ['OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED']),
-        *([] if active else ['WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED']),
-        *([] if sub['depth_decoded'] else ['OPTION_DEPTH_PROTOBUF_NOT_VALIDATED']),
-        *pending_checks]))
+    key = sub.get('instrument_key')
+    active = sub.get('connection') == 'connected' and sub.get('feed_seen') is True
+    top = sub.get('observed_top_book')
+    decoded = bool(active and sub.get('depth_decoded') is True and isinstance(top, dict))
+    key_matches = bool(decoded and key and top.get('instrument_key') == key)
+    from math import isfinite
+    def valid_price(value):
+        if isinstance(value, bool):
+            return None
+        try:
+            value = float(value)
+            return value if isfinite(value) and value > 0 else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+    bid = valid_price(top.get('bid')) if decoded else None
+    ask = valid_price(top.get('ask')) if decoded else None
+    book_valid = bid is not None and ask is not None and ask >= bid
+    checks_not_yet_observable = []
+    blockers = []
+    if not key:
+        blockers.append('OPTION_CONTRACT_INSTRUMENT_KEY_NOT_SELECTED')
+    if not active:
+        blockers.append('WEBSOCKET_V3_OPTION_FULL_DEPTH_NOT_SUBSCRIBED')
+    if not decoded:
+        blockers.append('WEBSOCKET_OPTION_DEPTH_MISSING')
+        checks_not_yet_observable.extend(['OPTION_CONTRACT_KEY_MISMATCH', 'WEBSOCKET_BID_ASK_INVALID'])
+    else:
+        if not key_matches:
+            blockers.append('OPTION_CONTRACT_KEY_MISMATCH')
+        if not book_valid:
+            blockers.append('WEBSOCKET_BID_ASK_INVALID')
+    # The snapshot is a decoded observation, NOT a timestamped correlation
+    # record. Do not fabricate a receipt time or REST comparison.
+    checks_not_yet_observable.extend(['REST_BID_ASK_INVALID',
+                                      'REST_WEBSOCKET_DEPTH_MISMATCH',
+                                      'WEBSOCKET_RECEIPT_TIME_MISSING'])
+    blockers.extend(['REST_WEBSOCKET_BBO_CORRELATION_PENDING',
+                     'EXCHANGE_BID_ASK_TIMESTAMP_PROVENANCE_UNVERIFIED',
+                     'LIVE_REPLAY_AND_RECONNECT_TEST_PENDING'])
+    if not sub.get('market_session_open_at_snapshot', False):
+        blockers.append('MARKET_SESSION_NOT_VERIFIED_OPEN')
+    if decoded and not sub.get('depth_safe_to_display', False):
+        blockers.append('OPTION_DEPTH_DISPLAY_SAFETY_GATE_BLOCKED')
     return {'version': app.version, 'research_only': True,
             'automatic_trading': False, 'decision': 'NO_TRADE',
             'option_depth_subscription_active': active,
             'option_subscription': sub,
             'index_stream_connection': stream.status,
             'quote_verified': False,
-            'stage': 'option_depth_decoded_timestamp_unverified' if sub['depth_decoded'] else ('option_full_feed_observed_unverified' if active else 'option_depth_subscription_pending'),
-            'evidence_status': 'DEPTH_OBSERVED_UNVERIFIED' if sub['depth_decoded'] else 'DEPTH_NOT_OBSERVED',
-            'checks_not_yet_observable': sorted(not_observed) if not sub['depth_decoded'] else [],
-            'blockers': blockers,
-            'warning': 'Depth decoding, when present, is an unverified observation; exchange BBO timestamp and live option quote certification remain pending.'}
+            'stage': 'option_depth_decoded_timestamp_unverified' if decoded and key_matches and book_valid else ('option_full_feed_observed_unverified' if active else 'option_depth_subscription_pending'),
+            'evidence_status': 'DEPTH_OBSERVED_UNVERIFIED' if decoded else 'DEPTH_NOT_OBSERVED',
+            'checks_not_yet_observable': list(dict.fromkeys(checks_not_yet_observable)),
+            'blockers': list(dict.fromkeys(blockers)),
+            'warning': 'Decoded WebSocket BBO is observational only; REST correlation, exchange BBO timestamp and reconnect certification remain pending.'}

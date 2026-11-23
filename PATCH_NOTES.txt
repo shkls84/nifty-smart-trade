@@ -1,1 +1,6 @@
-Combined patch for latest (9).zip. Repeated Upstox V3 depth levels handled; first quote is top book; invalid first level rejected. Safety gate unchanged; legacy test aligned to fail-closed behavior. Run python -m pytest -q. Live broker validation still pending. No automatic trading.
+NST R1 Combined Live Depth Diagnostics Fix, 2026-11-23
+Baseline: nifty-smart-trade-main (9).zip
+Replace main.py and test_candidate_signal_gate_r1.py; add test_option_depth_endpoint_reconciliation_r1.py in repository root.
+Correct false missing-depth/mismatch blockers after decoded live option top book. Distinguish not-observable REST/timing checks from failed checks. Retain fail-closed NO_TRADE and timestamp/reconnect blockers. Update stale test expectation to require quote identity and timestamp provenance.
+Run: pytest -q
+Offline only; live exchange provenance, REST-WS correlation, and reconnect certification NOT completed.

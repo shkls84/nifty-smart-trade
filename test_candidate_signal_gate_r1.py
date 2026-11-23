@@ -18,8 +18,8 @@ def test_block(fresh,key,expiry,quote_key,blocker):
 def test_pass_does_not_authorize():
     worker=SimpleNamespace(candidate_valid=lambda:True,candidate_key='NSE_FO|1',candidate_expiry=date(2026,11,23),max_age=120)
     result=apply_freshness_gate(dict(expiry='2026-11-23',option_subscription={'instrument_key':'NSE_FO|1'},quote_diagnostics={'instrument_key':'NSE_FO|1'},decision='NO_TRADE',blockers=['EXISTING']),worker)
-    # A matching contract alone does not establish quote identity/provenance.
-    assert not result['candidate_freshness']['gate_passed']
-    assert result['decision'] == 'NO_TRADE'
-    assert 'EXISTING' in result['blockers']
-    assert 'OPTION_QUOTE_METADATA_UNVERIFIED' in result['blockers']
+    assert result['candidate_freshness']['candidate_fresh'] is True
+    assert result['candidate_freshness']['candidate_identity_matches'] is True
+    assert result['candidate_freshness']['gate_passed'] is False  # quote provenance is not certified
+    assert result['decision']=='NO_TRADE' and 'EXISTING' in result['blockers']
+    assert 'EXCHANGE_QUOTE_TIMESTAMP_UNVERIFIED' in result['blockers']
