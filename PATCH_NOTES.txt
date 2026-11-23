@@ -1,21 +1,27 @@
-NST R1 — Isolated Reconnect / Replay Safety Harness
+NST R1 — Production Option Depth Observation Guard (2026-11-23)
 
-BASELINE: NST_R1_Combined_BBO_Provenance_Reconnect_Observation_2026-11-23.zip
+BASELINE: Existing deployed NST R1 with option_subscription.py and BBO diagnostics.
 
-GitHub root:
-- main.py: REPLACE (based on above combined baseline)
-- reconnect_replay_safety_r1.py: NEW
-- test_reconnect_replay_safety_r1.py: NEW, optional deployment (for tests)
-- PATCH_NOTES.txt: reference only
+GitHub repository root:
+- option_subscription.py: REPLACE (integrates guard with real WS receive lifecycle)
+- production_depth_guard_r1.py: NEW
+- test_production_depth_guard_r1.py: NEW
 
-New GET /api/reconnect-replay-safety-r1
-This endpoint runs 11 deterministic synthetic scenarios without touching the live option_subscription, WebSocket, or REST broker client. 6 unit tests passed locally.
+Do not replace main.py. Prior trend, BBO and isolated simulation updates remain intact.
 
-IMPORTANT LIMITATIONS:
-- Synthetic frames contain synthetic sequence numbers. Do NOT infer the Upstox live feed exposes equivalent monotonic frame sequence identifiers.
-- No production stream gating has been changed. No real disconnect, reconnect, or replay certification has been performed.
-- The endpoint is an isolated test harness, NOT a production quote validation certificate.
-- Live exchange bid/ask timestamp provenance remains unverified.
-- NO_TRADE, research_only=true, automatic_trading=false unchanged.
+Tests executed locally: python -m unittest -v test_production_depth_guard_r1.py (10 passed)
+Syntax: python -m py_compile option_subscription.py production_depth_guard_r1.py (passed)
 
-NEXT: inspect actual option_subscription and Upstox feed decoder for native identity/generation/receipt fields; add production fail-closed gating and controlled staging reconnect tests without impacting live orders.
+Behavior: invalidates depth guard on selection change, new generation, disconnect,
+matching undecodable feed, receive timeout and market close; requires current
+contract+generation+fresh monotonic local receipt+valid noncrossed BBO to expose
+new depth. Existing quote_verified and decision remain false/NO_TRADE.
+
+LIMITATIONS: No Upstox exchange BBO timestamps or broker sequence IDs established.
+Local receipt monotonicity cannot establish true replay rejection; no live
+reconnect certification, no order execution. Test on deployed broker feed before
+claiming functional readiness. Run full regression before production approval.
+
+Check /api/option-depth-correlation-status -> option_subscription.production_depth_guard
+and /api/option-bbo-evidence-r1. Verify selected feed returns observed depth;
+if it remains blocked, inspect last_frame_status and guard.last_rejection.

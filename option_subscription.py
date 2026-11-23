@@ -15,6 +15,7 @@ import httpx
 import websockets
 from upstox_stream import _fields, market_open
 from option_depth_decoder import decode_option_top_book
+from production_depth_guard_r1 import ProductionDepthGuard
 
 
 def resolve_contract(rows, *, expiry, strike, side):
@@ -60,13 +61,13 @@ def feed_contains_contract(payload, expected_key):
 
 class OptionSubscription:
     def __init__(self):
+        self.production_guard = ProductionDepthGuard()
         self.key = None
         self.status = 'no_candidate'
         self.generation = 0
         self.received_at = None
         self.feed_received_at = None
         self.last_depth = None
-        self.last_depth_generation = None
         self.last_error = None
         self.last_frame_status = None
         self.matching_frames = 0
@@ -80,11 +81,11 @@ class OptionSubscription:
                                 or not key[7:] or key[7:].strip() != key[7:]):
             raise ValueError('Broker-listed NSE_FO instrument key required')
         if key != self.key:
+            self.production_guard.invalidate()
             self.key = key
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
-            self.last_depth_generation = None
             self.last_frame_status = None
             self.last_error = None  # Previous contract errors must not follow a new selection.
             self.matching_frames = 0
@@ -111,12 +112,9 @@ class OptionSubscription:
                 'observed_top_book': self.last_depth if age is not None and 0 <= age <= 10 and self.status == 'connected' else None,
                 'market_session_open_at_snapshot': session_open,
                 'depth_safe_to_display': bool(session_open and live and self.last_depth is not None and age is not None and 0 <= age <= 10),
-                'websocket_receipt_at_utc': (datetime.fromtimestamp(self.received_at, timezone.utc).isoformat() if self.received_at is not None and age is not None and 0 <= age <= 10 and self.status == 'connected' else None),
-                'websocket_receipt_age_seconds': round(age, 3) if age is not None and self.status == 'connected' else None,
-                'depth_observed_connection_generation': self.last_depth_generation if self.status == 'connected' and self.last_depth is not None else None,
-                'depth_current_generation_matches': bool(self.last_depth is not None and self.last_depth_generation == self.generation and self.status == 'connected'),
                 'exchange_bid_ask_timestamp_verified': False,
                 'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
+                'production_depth_guard': self.production_guard.snapshot(),
                 'last_error_type': self.last_error,
                 'last_frame_status': self.last_frame_status,
                 'selected_contract_matching_frames': self.matching_frames,
@@ -144,6 +142,7 @@ class OptionSubscription:
             self.last_frame_status = 'MALFORMED_PROTOBUF'
             self.received_at = None
             self.last_depth = None
+            self.production_guard.invalidate()
             return False
         if not matching:
             self.unrelated_frames += 1
@@ -158,13 +157,20 @@ class OptionSubscription:
         except (ValueError, UnicodeError, OverflowError):
             depth = None
         if depth is None:
+            self.production_guard.invalidate()
             self.last_depth = None
-            self.last_depth_generation = None
             self.received_at = None
             self.last_frame_status = 'MATCHING_FEED_DEPTH_UNDECODABLE'
             return True
+        # Depth decoder's bid/ask are observations, never exchange-certified quotes.
+        bid = depth.get('bid') if isinstance(depth, dict) else None
+        ask = depth.get('ask') if isinstance(depth, dict) else None
+        if not self.production_guard.observe(key=expected_key, generation=generation, bid=bid, ask=ask):
+            self.last_depth = None
+            self.received_at = None
+            self.last_frame_status = 'PRODUCTION_DEPTH_GUARD_REJECTED'
+            return True
         self.last_depth = depth
-        self.last_depth_generation = generation
         self.received_at = observed
         self.last_frame_status = 'MATCHING_FEED_DEPTH_DECODED_UNVERIFIED'
         return True
@@ -173,6 +179,7 @@ class OptionSubscription:
         backoff = 2
         while True:
             if not self.key or not market_open():
+                self.production_guard.invalidate()
                 self.status = 'market_closed' if self.key else 'no_candidate'
                 self.feed_received_at = None
                 self.received_at = None
@@ -181,6 +188,7 @@ class OptionSubscription:
                 continue
             token = os.getenv('UPSTOX_ACCESS_TOKEN', '').strip()
             if not token:
+                self.production_guard.invalidate()
                 self.status = 'token_missing'
                 self.feed_received_at = None
                 self.received_at = None
@@ -189,11 +197,11 @@ class OptionSubscription:
                 continue
             key = self.key
             self.generation += 1
+            self.production_guard.invalidate()
             connection_generation = self.generation
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
-            self.last_depth_generation = None
             self.last_frame_status = None
             self.matching_frames = 0
             self.unrelated_frames = 0
@@ -220,6 +228,8 @@ class OptionSubscription:
                         'data': {'mode': 'full', 'instrumentKeys': [key]}}).encode())
                     if self.key != key or self.generation != connection_generation:
                         continue
+                    if not self.production_guard.subscribe(key, connection_generation):
+                        raise ValueError('Production depth guard refused subscription identity')
                     self.status = 'connected'
                     self.connection_started_monotonic = time.monotonic()
                     self.last_error = None
@@ -238,6 +248,7 @@ class OptionSubscription:
                         try:
                             raw = await asyncio.wait_for(ws.recv(), timeout=min(10, max(0.001, 30 - elapsed)))
                         except asyncio.TimeoutError:
+                            self.production_guard.invalidate()
                             self.received_at = None
                             self.last_depth = None
                             self.feed_received_at = None
@@ -262,10 +273,10 @@ class OptionSubscription:
             # An obsolete worker must not clear the new selection diagnostics.
             if self.key != key or self.generation != connection_generation:
                 continue
+            self.production_guard.invalidate()
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
-            self.last_depth_generation = None
             self.connection_started_monotonic = None
             self.last_matching_monotonic = None
             # A newer selection owns the status; the obsolete socket must not overwrite it.
