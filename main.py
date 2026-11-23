@@ -824,30 +824,39 @@ async def supabase_history_sync():
 
 @app.get('/api/option-bbo-evidence-r1')
 async def option_bbo_evidence_r1():
-    """Observe a bounded REST chain fetch alongside the current WS book.
-
-    Read-only: no contract selection, no orders, no quote certification.
-    """
+    """Read-only REST/WS observations with bounded receipt-time evidence."""
+    from datetime import datetime, timezone
     from option_subscription import option_subscription
     from option_bbo_evidence_r1 import compare
+    from option_bbo_timing_r1 import timing_evidence
     before = option_subscription.snapshot()
+    started = datetime.now(timezone.utc)
     if not before.get('instrument_key'):
-        return compare(before, before, [])
+        after = option_subscription.snapshot()
+        ended = datetime.now(timezone.utc)
+        return {**compare(before, after, []),
+                'timing_evidence': timing_evidence(before, after, started, ended)}
     try:
         expiries = await available_expiries()
-        # Do not guess contract expiry from weekday or select an unrelated expiry.
         expiry = expiries.get('selected_expiry')
         if not expiry:
-            return {**compare(before, option_subscription.snapshot(), []),
+            after = option_subscription.snapshot()
+            ended = datetime.now(timezone.utc)
+            return {**compare(before, after, []),
+                    'timing_evidence': timing_evidence(before, after, started, ended),
                     'fetch_error_type': 'NO_BROKER_LISTED_EXPIRY'}
         payload = await option_chain(date.fromisoformat(expiry))
         after = option_subscription.snapshot()
-        return {**compare(before, after, payload.get('data')),
+        ended = datetime.now(timezone.utc)
+        return {**compare(before, after, payload.get('data'), observed_at=ended),
+                'timing_evidence': timing_evidence(before, after, started, ended),
                 'rest_expiry_queried': expiry,
                 'warning': 'Observed REST and WS prices are NOT synchronized exchange BBO timestamps; NO_TRADE.'}
     except Exception as exc:
-        # Keep the diagnostic endpoint fail-closed and useful during broker outages.
-        return {**compare(before, option_subscription.snapshot(), []),
+        after = option_subscription.snapshot()
+        ended = datetime.now(timezone.utc)
+        return {**compare(before, after, [], observed_at=ended),
+                'timing_evidence': timing_evidence(before, after, started, ended),
                 'fetch_error_type': type(exc).__name__}
 
 @app.get('/api/option-depth-correlation-status')
