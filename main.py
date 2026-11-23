@@ -966,3 +966,8 @@ async def option_depth_correlation_status():
             'checks_not_yet_observable': list(dict.fromkeys(checks_not_yet_observable)),
             'blockers': list(dict.fromkeys(blockers)),
             'warning': 'Decoded WebSocket BBO is observational only; REST correlation, exchange BBO timestamp and reconnect certification remain pending.'}
+@app.get('/api/reconnect-replay-safety-r1')
+async def reconnect_replay_safety_r1():
+    """Isolated deterministic simulation; never touches the live Upstox stream."""
+    from reconnect_replay_safety_r1 import run_isolated_scenarios
+    return run_isolated_scenarios()
