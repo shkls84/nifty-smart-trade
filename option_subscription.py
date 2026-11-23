@@ -66,6 +66,7 @@ class OptionSubscription:
         self.received_at = None
         self.feed_received_at = None
         self.last_depth = None
+        self.last_depth_generation = None
         self.last_error = None
         self.last_frame_status = None
         self.matching_frames = 0
@@ -83,6 +84,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_depth_generation = None
             self.last_frame_status = None
             self.last_error = None  # Previous contract errors must not follow a new selection.
             self.matching_frames = 0
@@ -109,6 +111,10 @@ class OptionSubscription:
                 'observed_top_book': self.last_depth if age is not None and 0 <= age <= 10 and self.status == 'connected' else None,
                 'market_session_open_at_snapshot': session_open,
                 'depth_safe_to_display': bool(session_open and live and self.last_depth is not None and age is not None and 0 <= age <= 10),
+                'websocket_receipt_at_utc': (datetime.fromtimestamp(self.received_at, timezone.utc).isoformat() if self.received_at is not None and age is not None and 0 <= age <= 10 and self.status == 'connected' else None),
+                'websocket_receipt_age_seconds': round(age, 3) if age is not None and self.status == 'connected' else None,
+                'depth_observed_connection_generation': self.last_depth_generation if self.status == 'connected' and self.last_depth is not None else None,
+                'depth_current_generation_matches': bool(self.last_depth is not None and self.last_depth_generation == self.generation and self.status == 'connected'),
                 'exchange_bid_ask_timestamp_verified': False,
                 'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
                 'last_error_type': self.last_error,
@@ -153,10 +159,12 @@ class OptionSubscription:
             depth = None
         if depth is None:
             self.last_depth = None
+            self.last_depth_generation = None
             self.received_at = None
             self.last_frame_status = 'MATCHING_FEED_DEPTH_UNDECODABLE'
             return True
         self.last_depth = depth
+        self.last_depth_generation = generation
         self.received_at = observed
         self.last_frame_status = 'MATCHING_FEED_DEPTH_DECODED_UNVERIFIED'
         return True
@@ -185,6 +193,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_depth_generation = None
             self.last_frame_status = None
             self.matching_frames = 0
             self.unrelated_frames = 0
@@ -256,6 +265,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_depth_generation = None
             self.connection_started_monotonic = None
             self.last_matching_monotonic = None
             # A newer selection owns the status; the obsolete socket must not overwrite it.

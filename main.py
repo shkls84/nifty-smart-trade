@@ -859,11 +859,22 @@ async def option_depth_correlation_status():
             blockers.append('OPTION_CONTRACT_KEY_MISMATCH')
         if not book_valid:
             blockers.append('WEBSOCKET_BID_ASK_INVALID')
-    # The snapshot is a decoded observation, NOT a timestamped correlation
-    # record. Do not fabricate a receipt time or REST comparison.
+    # A broker receipt time is useful for freshness diagnostics, but is NOT
+    # the exchange BBO timestamp. REST BBO is not cached with a comparable
+    # observation time, so cross-source price equality cannot be certified.
+    receipt_at = sub.get('websocket_receipt_at_utc')
+    receipt_age = sub.get('websocket_receipt_age_seconds')
+    receipt_valid = bool(decoded and isinstance(receipt_at, str) and receipt_at
+                         and isinstance(receipt_age, (int, float))
+                         and not isinstance(receipt_age, bool)
+                         and 0 <= receipt_age <= 10)
+    generation_matches = sub.get('depth_current_generation_matches') is True
+    if not receipt_valid:
+        blockers.append('WEBSOCKET_RECEIPT_TIME_MISSING_OR_STALE')
+    if decoded and not generation_matches:
+        blockers.append('CONNECTION_GENERATION_UNVERIFIED')
     checks_not_yet_observable.extend(['REST_BID_ASK_INVALID',
-                                      'REST_WEBSOCKET_DEPTH_MISMATCH',
-                                      'WEBSOCKET_RECEIPT_TIME_MISSING'])
+                                      'REST_WEBSOCKET_DEPTH_MISMATCH'])
     blockers.extend(['REST_WEBSOCKET_BBO_CORRELATION_PENDING',
                      'EXCHANGE_BID_ASK_TIMESTAMP_PROVENANCE_UNVERIFIED',
                      'LIVE_REPLAY_AND_RECONNECT_TEST_PENDING'])
@@ -877,6 +888,14 @@ async def option_depth_correlation_status():
             'option_subscription': sub,
             'index_stream_connection': stream.status,
             'quote_verified': False,
+            'websocket_receipt_evidence': {'observed_at_utc': receipt_at if receipt_valid else None,
+                                           'age_seconds': receipt_age if receipt_valid else None,
+                                           'receipt_fresh': receipt_valid,
+                                           'exchange_timestamp_verified': False,
+                                           'connection_generation_matches': generation_matches},
+            'rest_websocket_correlation': {'status': 'PENDING_COMPARABLE_REST_SNAPSHOT',
+                                           'observed': False, 'verified': False},
+            'reconnect_replay_certification': {'status': 'PENDING_LIVE_TEST', 'certified': False},
             'stage': 'option_depth_decoded_timestamp_unverified' if decoded and key_matches and book_valid else ('option_full_feed_observed_unverified' if active else 'option_depth_subscription_pending'),
             'evidence_status': 'DEPTH_OBSERVED_UNVERIFIED' if decoded else 'DEPTH_NOT_OBSERVED',
             'checks_not_yet_observable': list(dict.fromkeys(checks_not_yet_observable)),
