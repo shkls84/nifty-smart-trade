@@ -320,7 +320,7 @@ async def _warmup_mtf_diagnostics():
 async def manual_signal_diagnostics(expiry_date: date | None = None):
     async with _candidate_lock:
         try:
-            result = await _manual_signal_diagnostics(expiry_date)
+            result = await _manual_signal_diagnostics(expiry_date, select_contract=False)
             return apply_freshness_gate(result, candidate_refresh)
         except BaseException:
             candidate_refresh.invalidate()
@@ -337,7 +337,7 @@ async def _scheduled_candidate_observation():
             raise
 
 
-async def _manual_signal_diagnostics(expiry_date: date | None = None):
+async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_contract: bool = True):
     """Broker-fed read-only diagnostic; never authorizes an order."""
     from manual_signal_engine import assess
     if expiry_date is None:
@@ -352,21 +352,25 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None):
     result['version'] = '0.4.0-R1-combined-warmup1'
     result['warmup'] = mtf.get('warmup')
     result['reconciliation'] = mtf.get('reconciliation')
-    # Candidate observation only: resolve the exact broker-listed contract.
-    # A subscription is not a verified quote or a trade authorization.
-    from option_subscription import option_subscription, resolve_contract
-    if result.get('candidate_side') and result.get('strike') is not None:
-        try:
-            contracts = await get_json('/v2/option/contract',
-                {'instrument_key': os.getenv('NIFTY_INSTRUMENT_KEY', KEY)})
-            contract_key = resolve_contract(contracts.get('data'), expiry=expiry_date,
-                strike=result['strike'], side=result['candidate_side'])
-            option_subscription.select(contract_key)
-        except Exception as exc:
+    # Only the scheduled candidate worker owns the shared WebSocket selection.
+    # A read-only diagnostics GET must not switch the active contract or clear
+    # live depth evidence while the worker is publishing another candidate.
+    if select_contract:
+        # Candidate observation only: resolve the exact broker-listed contract.
+        # A subscription is not a verified quote or a trade authorization.
+        from option_subscription import option_subscription, resolve_contract
+        if result.get('candidate_side') and result.get('strike') is not None:
+            try:
+                contracts = await get_json('/v2/option/contract',
+                    {'instrument_key': os.getenv('NIFTY_INSTRUMENT_KEY', KEY)})
+                contract_key = resolve_contract(contracts.get('data'), expiry=expiry_date,
+                    strike=result['strike'], side=result['candidate_side'])
+                option_subscription.select(contract_key)
+            except Exception as exc:
+                option_subscription.select(None)
+                result['option_subscription_error_type'] = type(exc).__name__
+        else:
             option_subscription.select(None)
-            result['option_subscription_error_type'] = type(exc).__name__
-    else:
-        option_subscription.select(None)
     result['option_subscription'] = option_subscription.snapshot()
     return result
 

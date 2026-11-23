@@ -114,6 +114,8 @@ class CandidateRefresh:
 
     def snapshot(self):
         return {'candidate_fresh': self.candidate_valid(),
+                'candidate_instrument_key': self.candidate_key,
+                'candidate_expiry': self.candidate_expiry.isoformat() if self.candidate_expiry else None,
                 'candidate_age_seconds': None if self.candidate_at is None else round(self.clock()-self.candidate_at, 3),
                 'candidate_max_age_seconds': self.max_age,
                 'status': self.status, 'last_attempt': self.last_attempt,

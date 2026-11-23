@@ -1,1 +1,10 @@
-NST R1 combined evidence patch. Apply all three files at repository root. WebSocket receipt and generation evidence are diagnostic only. REST BBO correlation, exchange timestamp and live reconnect certification remain pending. NO_TRADE; no automatic execution.
+NST R1 Combined Candidate / Subscription Synchronization Patch — 2026-11-23
+Baseline: nifty-smart-trade-main (9).zip plus previously delivered combined patches.
+Changes:
+- Only scheduled refresh may select/switch the shared option contract; manual diagnostics GET is read-only.
+- Candidate refresh status exposes worker candidate key/expiry for mismatch investigation.
+- Candidate freshness diagnostics expose both worker and selected keys; mismatches remain NO_TRADE.
+- Added three regression tests for read-only diagnostics, mismatch safety and contract-switch evidence reset.
+Offline: 275 passed, 4 FastAPI deprecation warnings (pytest -q).
+NOT CERTIFIED: REST/WebSocket time-correlated BBO, exchange timestamp provenance, live reconnect/replay.
+No order execution; automatic trading remains OFF. Upload Python files into project root, retaining filenames.
