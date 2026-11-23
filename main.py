@@ -847,13 +847,15 @@ async def option_bbo_evidence_r1():
     from option_subscription import option_subscription
     from option_bbo_evidence_r1 import compare
     from option_bbo_timing_r1 import timing_evidence
+    from bbo_provenance_reconnect_r1 import provenance_and_reconnect
     before = option_subscription.snapshot()
     started = datetime.now(timezone.utc)
     if not before.get('instrument_key'):
         after = option_subscription.snapshot()
         ended = datetime.now(timezone.utc)
         return {**compare(before, after, []),
-                'timing_evidence': timing_evidence(before, after, started, ended)}
+                'timing_evidence': timing_evidence(before, after, started, ended),
+                'provenance_reconnect_evidence': provenance_and_reconnect(before, after, [], timing_evidence(before, after, started, ended))}
     try:
         expiries = await available_expiries()
         expiry = expiries.get('selected_expiry')
@@ -862,12 +864,14 @@ async def option_bbo_evidence_r1():
             ended = datetime.now(timezone.utc)
             return {**compare(before, after, []),
                     'timing_evidence': timing_evidence(before, after, started, ended),
+                    'provenance_reconnect_evidence': provenance_and_reconnect(before, after, [], timing_evidence(before, after, started, ended)),
                     'fetch_error_type': 'NO_BROKER_LISTED_EXPIRY'}
         payload = await option_chain(date.fromisoformat(expiry))
         after = option_subscription.snapshot()
         ended = datetime.now(timezone.utc)
         return {**compare(before, after, payload.get('data'), observed_at=ended),
                 'timing_evidence': timing_evidence(before, after, started, ended),
+                'provenance_reconnect_evidence': provenance_and_reconnect(before, after, payload.get('data'), timing_evidence(before, after, started, ended)),
                 'rest_expiry_queried': expiry,
                 'warning': 'Observed REST and WS prices are NOT synchronized exchange BBO timestamps; NO_TRADE.'}
     except Exception as exc:
@@ -875,6 +879,7 @@ async def option_bbo_evidence_r1():
         ended = datetime.now(timezone.utc)
         return {**compare(before, after, [], observed_at=ended),
                 'timing_evidence': timing_evidence(before, after, started, ended),
+                'provenance_reconnect_evidence': provenance_and_reconnect(before, after, [], timing_evidence(before, after, started, ended)),
                 'fetch_error_type': type(exc).__name__}
 
 @app.get('/api/option-depth-correlation-status')
