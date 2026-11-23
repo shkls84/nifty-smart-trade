@@ -822,6 +822,34 @@ async def supabase_history_sync():
             'all_sessions_readback_verified':verified,'sessions':entries,
             'note':'Readback is not a restart durability test; signal engine not certified'}
 
+@app.get('/api/option-bbo-evidence-r1')
+async def option_bbo_evidence_r1():
+    """Observe a bounded REST chain fetch alongside the current WS book.
+
+    Read-only: no contract selection, no orders, no quote certification.
+    """
+    from option_subscription import option_subscription
+    from option_bbo_evidence_r1 import compare
+    before = option_subscription.snapshot()
+    if not before.get('instrument_key'):
+        return compare(before, before, [])
+    try:
+        expiries = await available_expiries()
+        # Do not guess contract expiry from weekday or select an unrelated expiry.
+        expiry = expiries.get('selected_expiry')
+        if not expiry:
+            return {**compare(before, option_subscription.snapshot(), []),
+                    'fetch_error_type': 'NO_BROKER_LISTED_EXPIRY'}
+        payload = await option_chain(date.fromisoformat(expiry))
+        after = option_subscription.snapshot()
+        return {**compare(before, after, payload.get('data')),
+                'rest_expiry_queried': expiry,
+                'warning': 'Observed REST and WS prices are NOT synchronized exchange BBO timestamps; NO_TRADE.'}
+    except Exception as exc:
+        # Keep the diagnostic endpoint fail-closed and useful during broker outages.
+        return {**compare(before, option_subscription.snapshot(), []),
+                'fetch_error_type': type(exc).__name__}
+
 @app.get('/api/option-depth-correlation-status')
 async def option_depth_correlation_status():
     """Read-only report of option-depth integration readiness.
