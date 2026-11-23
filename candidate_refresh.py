@@ -32,6 +32,8 @@ class CandidateRefresh:
         self.status = 'not_started'
         self.last_attempt = None
         self.last_error = None
+        self.last_no_candidate_reason = None
+        self.last_observation = None
 
     def invalidate(self):
         self.candidate_at = self.candidate_expiry = self.candidate_key = None
@@ -70,6 +72,7 @@ class CandidateRefresh:
                 self.no_candidate_count += 1
             else:
                 self.status = 'candidate_observed'
+                self.last_no_candidate_reason = None
                 self.success_count += 1
                 self.last_success = datetime.now(timezone.utc).isoformat()
             self.last_error = None
@@ -78,17 +81,47 @@ class CandidateRefresh:
             self.invalidate()
             self.status = 'refresh_failed'
             self.last_error = type(exc).__name__
+            self.last_no_candidate_reason = None
             self.failure_count += 1
             # HTTP 429 and unknown failures retain normal cadence to avoid retry storms.
             self.next_delay = self.retry_interval if isinstance(exc, (TimeoutError, ConnectionError)) else self.interval
 
     def _accept(self, result):
-        key = result.get("option_subscription", {}).get("instrument_key")
-        try:
-            expiry = date.fromisoformat(result.get("expiry", ""))
-        except (TypeError, ValueError):
+        """Classify rejected observations without leaking broker payloads or secrets."""
+        self.last_no_candidate_reason = None
+        if not isinstance(result, dict):
+            self.last_observation = {'result_type': type(result).__name__}
+            self.last_no_candidate_reason = 'REFRESH_RESULT_NOT_OBJECT'
             return False
-        if not isinstance(key, str) or not key.startswith("NSE_FO|") or not key[7:].strip() or expiry < self.today():
+        subscription = result.get('option_subscription')
+        if not isinstance(subscription, dict):
+            subscription = {}
+        key = subscription.get('instrument_key')
+        raw_expiry = result.get('expiry')
+        self.last_observation = {
+            'candidate_side': result.get('candidate_side') if result.get('candidate_side') in ('CE', 'PE') else None,
+            'strike_present': result.get('strike') is not None,
+            'expiry_present': raw_expiry is not None,
+            'contract_key_present': isinstance(key, str) and bool(key.strip()),
+            'subscription_connection': subscription.get('connection') if isinstance(subscription.get('connection'), str) else None,
+            'contract_resolution_error_type': result.get('option_subscription_error_type') if isinstance(result.get('option_subscription_error_type'), str) else None,
+            'signal_blockers': [x for x in result.get('blockers', []) if isinstance(x, str)][:20] if isinstance(result.get('blockers'), list) else [],
+        }
+        try:
+            expiry = date.fromisoformat(raw_expiry)
+        except (TypeError, ValueError):
+            self.last_no_candidate_reason = 'EXPIRY_MISSING_OR_INVALID'
+            return False
+        if expiry < self.today():
+            self.last_no_candidate_reason = 'EXPIRY_IN_PAST'
+            return False
+        if not isinstance(key, str) or not key.startswith('NSE_FO|') or not key[7:].strip():
+            if self.last_observation['contract_resolution_error_type']:
+                self.last_no_candidate_reason = 'CONTRACT_RESOLUTION_ERROR'
+            elif not self.last_observation['candidate_side'] or not self.last_observation['strike_present']:
+                self.last_no_candidate_reason = 'DIRECTIONAL_CANDIDATE_MISSING'
+            else:
+                self.last_no_candidate_reason = 'CONTRACT_KEY_MISSING_OR_INVALID'
             return False
         self.candidate_at, self.candidate_expiry, self.candidate_key = self.clock(), expiry, key
         return True
@@ -114,8 +147,6 @@ class CandidateRefresh:
 
     def snapshot(self):
         return {'candidate_fresh': self.candidate_valid(),
-                'candidate_instrument_key': self.candidate_key,
-                'candidate_expiry': self.candidate_expiry.isoformat() if self.candidate_expiry else None,
                 'candidate_age_seconds': None if self.candidate_at is None else round(self.clock()-self.candidate_at, 3),
                 'candidate_max_age_seconds': self.max_age,
                 'status': self.status, 'last_attempt': self.last_attempt,
@@ -123,4 +154,7 @@ class CandidateRefresh:
                 'attempt_count': self.attempt_count, 'success_count': self.success_count,
                 'failure_count': self.failure_count, 'no_candidate_count': self.no_candidate_count,
                 'last_successful_refresh': self.last_success, 'planned_delay_seconds': self.next_delay,
-                'refresh_timeout_seconds': self.timeout, 'research_only': True, 'automatic_trading': False, 'decision': 'NO_TRADE'}
+                'refresh_timeout_seconds': self.timeout,
+                'last_no_candidate_reason': self.last_no_candidate_reason,
+                'last_observation': self.last_observation,
+                'research_only': True, 'automatic_trading': False, 'decision': 'NO_TRADE'}

@@ -1,6 +1,9 @@
-NST R1 BBO Timing Evidence update
-Base: previously deployed BBO Observation update.
-Replace main.py; add option_bbo_timing_r1.py and test_option_bbo_timing_r1.py.
-REST fetch timing is server-local only. No exchange BBO timestamp certification.
-Reconnect certification remains pending. NO_TRADE enforced.
-Targeted tests: 13 PASS. Full suite NOT certified (import-path issues during discovery).
+NST R1 Candidate Refresh Root-Cause Diagnostics (2026-11-23)
+
+Replace candidate_refresh.py; add test_candidate_root_cause_r1.py in project root.
+New /api/candidate-refresh-status fields: last_no_candidate_reason, last_observation.
+Classifies invalid result, missing/invalid/expired expiry, absent directional candidate, missing contract key, and contract-resolution exception type.
+No broker payload, credentials, or raw exception messages exposed.
+No changes to trade authorization, market-data verification, or websocket reconnect certification.
+Tests: 16 targeted tests passed (test_candidate_refresh_r1.py and test_candidate_root_cause_r1.py).
+The root cause of the user's live no_candidate is not known until new diagnostics are observed.
