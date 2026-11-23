@@ -340,6 +340,7 @@ async def _scheduled_candidate_observation():
 async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_contract: bool = True):
     """Broker-fed read-only diagnostic; never authorizes an order."""
     from manual_signal_engine import assess
+    from option_subscription import option_subscription
     if expiry_date is None:
         discovered = await available_expiries()
         if not discovered['selected_expiry']:
@@ -358,7 +359,7 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
     if select_contract:
         # Candidate observation only: resolve the exact broker-listed contract.
         # A subscription is not a verified quote or a trade authorization.
-        from option_subscription import option_subscription, resolve_contract
+        from option_subscription import resolve_contract
         if result.get('candidate_side') and result.get('strike') is not None:
             try:
                 contracts = await get_json('/v2/option/contract',
