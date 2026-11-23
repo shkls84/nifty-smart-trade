@@ -52,8 +52,14 @@ def provenance_and_reconnect(before, after, rows, timing):
         _STATE['last'] = {'key': key, 'generation': generation}
         counts = {k: _STATE[k] for k in ('transitions', 'post_transition_fresh_frames', 'rejected_or_unproven')}
     blockers = ['EXCHANGE_BBO_TIMESTAMP_PROVENANCE_UNVERIFIED', 'LIVE_RECONNECT_REPLAY_CERTIFICATION_PENDING']
-    if not identity_stable:
-        blockers.append('CONTRACT_OR_GENERATION_CHANGED_DURING_REST_FETCH')
+    if not key or not before.get('instrument_key'):
+        blockers.append('CONTRACT_UNAVAILABLE_DURING_REST_FETCH')
+    elif before.get('instrument_key') != key:
+        blockers.append('CONTRACT_CHANGED_DURING_REST_FETCH')
+    if before.get('connection_generation') != after.get('connection_generation'):
+        blockers.append('CONNECTION_GENERATION_CHANGED_DURING_REST_FETCH')
+    elif generation is None or generation == 0:
+        blockers.append('CONNECTION_GENERATION_UNAVAILABLE')
     if not fresh:
         blockers.append('FRESH_GENERATION_MATCHED_WS_DEPTH_NOT_ESTABLISHED')
     if not timing.get('timing_observed'):

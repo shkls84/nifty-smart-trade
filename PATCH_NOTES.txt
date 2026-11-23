@@ -1,27 +1,11 @@
-NST R1 — Production Option Depth Observation Guard (2026-11-23)
+NST R1 — BBO Diagnostic Blocker Precision (offline, read-only)
 
-BASELINE: Existing deployed NST R1 with option_subscription.py and BBO diagnostics.
+Replace: option_bbo_timing_r1.py; bbo_provenance_reconnect_r1.py; test_bbo_provenance_reconnect_r1.py
+New: test_bbo_blocker_precision_r1.py
 
-GitHub repository root:
-- option_subscription.py: REPLACE (integrates guard with real WS receive lifecycle)
-- production_depth_guard_r1.py: NEW
-- test_production_depth_guard_r1.py: NEW
+Fix: Missing contract is now CONTRACT_UNAVAILABLE, not CONTRACT_CHANGED. Missing generation is now CONNECTION_GENERATION_UNAVAILABLE; actual contract and generation changes have separate reason codes.
 
-Do not replace main.py. Prior trend, BBO and isolated simulation updates remain intact.
+No main.py or option_subscription.py changes. No trading activation.
+Run: python -m unittest -v test_option_bbo_timing_r1 test_bbo_provenance_reconnect_r1 test_bbo_blocker_precision_r1
 
-Tests executed locally: python -m unittest -v test_production_depth_guard_r1.py (10 passed)
-Syntax: python -m py_compile option_subscription.py production_depth_guard_r1.py (passed)
-
-Behavior: invalidates depth guard on selection change, new generation, disconnect,
-matching undecodable feed, receive timeout and market close; requires current
-contract+generation+fresh monotonic local receipt+valid noncrossed BBO to expose
-new depth. Existing quote_verified and decision remain false/NO_TRADE.
-
-LIMITATIONS: No Upstox exchange BBO timestamps or broker sequence IDs established.
-Local receipt monotonicity cannot establish true replay rejection; no live
-reconnect certification, no order execution. Test on deployed broker feed before
-claiming functional readiness. Run full regression before production approval.
-
-Check /api/option-depth-correlation-status -> option_subscription.production_depth_guard
-and /api/option-bbo-evidence-r1. Verify selected feed returns observed depth;
-if it remains blocked, inspect last_frame_status and guard.last_rejection.
+Dependency: existing option_bbo_evidence_r1.py must remain installed. Do not upload the dependency from this test workspace.

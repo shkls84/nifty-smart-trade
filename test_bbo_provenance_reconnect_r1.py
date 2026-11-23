@@ -22,7 +22,7 @@ class Tests(unittest.TestCase):
 
     def test_generation_change_during_fetch_is_blocked(self):
         r = provenance_and_reconnect(snapshot(gen=2), snapshot(gen=3), [], {'timing_observed': False})
-        self.assertIn('CONTRACT_OR_GENERATION_CHANGED_DURING_REST_FETCH', r['blockers'])
+        self.assertIn('CONNECTION_GENERATION_CHANGED_DURING_REST_FETCH', r['blockers'])
 
     def test_stale_ws_not_fresh(self):
         r = provenance_and_reconnect(snapshot(), snapshot(fresh=False), [], {'timing_observed': True})

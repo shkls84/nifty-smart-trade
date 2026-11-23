@@ -32,8 +32,10 @@ def timing_evidence(before, after, started, ended, *, threshold_seconds=10):
     reasons = result['timing_reasons']
     if ended < started:
         reasons.append('INVALID_REST_FETCH_INTERVAL')
-    if not before.get('instrument_key') or before.get('instrument_key') != after.get('instrument_key'):
-        reasons.append('CONTRACT_CHANGED_OR_MISSING')
+    if not before.get('instrument_key') or not after.get('instrument_key'):
+        reasons.append('CONTRACT_UNAVAILABLE')
+    elif before.get('instrument_key') != after.get('instrument_key'):
+        reasons.append('CONTRACT_CHANGED_DURING_FETCH')
     if before.get('connection_generation') != after.get('connection_generation'):
         reasons.append('CONNECTION_GENERATION_CHANGED_DURING_FETCH')
     a, b = parse_utc(before.get('websocket_receipt_at_utc')), parse_utc(after.get('websocket_receipt_at_utc'))
