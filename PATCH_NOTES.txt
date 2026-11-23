@@ -1,9 +1,6 @@
-NST R1 Candidate Refresh Root-Cause Diagnostics (2026-11-23)
-
-Replace candidate_refresh.py; add test_candidate_root_cause_r1.py in project root.
-New /api/candidate-refresh-status fields: last_no_candidate_reason, last_observation.
-Classifies invalid result, missing/invalid/expired expiry, absent directional candidate, missing contract key, and contract-resolution exception type.
-No broker payload, credentials, or raw exception messages exposed.
-No changes to trade authorization, market-data verification, or websocket reconnect certification.
-Tests: 16 targeted tests passed (test_candidate_refresh_r1.py and test_candidate_root_cause_r1.py).
-The root cause of the user's live no_candidate is not known until new diagnostics are observed.
+NST R1 Trend Decision Diagnostics
+Based on latest combined BBO Timing main.py and candidate root-cause diagnostics.
+Replace main.py; add trend_decision_r1.py and test_trend_decision_r1.py at repository root.
+GET /api/trend-decision-diagnostics-r1 is on-demand and read-only.
+No changes to candidate selection, subscriptions, quote verification, or order execution.
+Six targeted unit tests passed; full project regression and live broker testing not certified.

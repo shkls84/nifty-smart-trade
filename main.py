@@ -316,6 +316,24 @@ async def _warmup_mtf_diagnostics():
             result['quality']['quality_flags'] + ['HISTORICAL_SOURCE_INCOMPLETE']))
     return result
 
+@app.get('/api/trend-decision-diagnostics-r1')
+async def trend_decision_diagnostics_r1():
+    """On-demand, broker-fed trend/candle audit; no subscription mutation."""
+    from trend_decision_r1 import build
+    try:
+        mtf = await _warmup_mtf_diagnostics()
+        result = build(mtf)
+        result['version'] = app.version
+        result['warmup'] = mtf.get('warmup')
+        result['reconciliation'] = mtf.get('reconciliation')
+        return result
+    except Exception as exc:
+        return {'version': app.version, 'research_only': True,
+                'automatic_trading': False, 'decision': 'NO_TRADE',
+                'signal_ready': False, 'status': 'TREND_EVIDENCE_UNAVAILABLE',
+                'error_type': type(exc).__name__,
+                'eligibility_blockers': ['TREND_EVIDENCE_UNAVAILABLE']}
+
 @app.get('/api/manual-signal-diagnostics')
 async def manual_signal_diagnostics(expiry_date: date | None = None):
     async with _candidate_lock:
