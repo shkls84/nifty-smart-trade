@@ -234,7 +234,6 @@ class OptionSubscription:
                     self.connection_started_monotonic = time.monotonic()
                     self.last_error = None
                     backoff = 2
-                    consecutive_timeouts = 0
                     last_matching_monotonic = self.connection_started_monotonic
                     while self.key == key and self.generation == connection_generation and market_open():
                         # Receive activity from OTHER contracts must not keep a dead
@@ -253,17 +252,20 @@ class OptionSubscription:
                             self.last_depth = None
                             self.feed_received_at = None
                             self.last_frame_status = 'WEBSOCKET_RECEIVE_TIMEOUT'
-                            consecutive_timeouts += 1
-                            if consecutive_timeouts >= 3:
-                                self.last_error = 'WebSocketReceiveTimeout'
-                                break  # Re-authorize and reconnect; never reuse stale depth.
-                            continue
+                            # The guard was invalidated; never keep reading on
+                            # this connection without a fresh subscription identity.
+                            self.last_error = 'WebSocketReceiveTimeout'
+                            break  # Re-authorize and reconnect immediately.
                         # Unrelated frames or malformed payloads are not liveness
                         # evidence for the selected option contract.  Do not reset
                         # the timeout budget unless its own feed is observed.
                         matched = self.observe_frame(raw, expected_key=key, generation=connection_generation)
+                        if not self.production_guard.snapshot()['subscribed']:
+                            # A malformed matching frame invalidates the guard.
+                            # Do not remain connected with an invalidated guard.
+                            self.last_error = 'DepthGuardInvalidated'
+                            break
                         if matched:
-                            consecutive_timeouts = 0
                             last_matching_monotonic = self.last_matching_monotonic
             except asyncio.CancelledError:
                 raise

@@ -1,11 +1,17 @@
-NST R1 — BBO Diagnostic Blocker Precision (offline, read-only)
+NST R1 - WebSocket Guard Recovery Fix (2026-11-23)
 
-Replace: option_bbo_timing_r1.py; bbo_provenance_reconnect_r1.py; test_bbo_provenance_reconnect_r1.py
-New: test_bbo_blocker_precision_r1.py
+GitHub root:
+- REPLACE option_subscription.py
+- ADD test_option_recovery_structure_r1.py (optional offline regression test)
 
-Fix: Missing contract is now CONTRACT_UNAVAILABLE, not CONTRACT_CHANGED. Missing generation is now CONNECTION_GENERATION_UNAVAILABLE; actual contract and generation changes have separate reason codes.
+Requires existing production_depth_guard_r1.py from previous deployment.
+Does NOT replace main.py or BBO precision patch.
 
-No main.py or option_subscription.py changes. No trading activation.
-Run: python -m unittest -v test_option_bbo_timing_r1 test_bbo_provenance_reconnect_r1 test_bbo_blocker_precision_r1
+Changes:
+- On WebSocket receive timeout, invalidate depth and immediately exit connection to re-authorize and resubscribe.
+- On malformed matching frame that invalidates guard, reconnect instead of continuing with guard unsubscribed.
+- Keeps current fail-closed quote and trading flags; no exchange timestamp or live replay certification.
 
-Dependency: existing option_bbo_evidence_r1.py must remain installed. Do not upload the dependency from this test workspace.
+Offline: 10 guard tests + 3 control-flow regression checks passed. No live broker test performed.
+
+Deploy, then inspect /api/option-depth-correlation-status during live NSE session.
