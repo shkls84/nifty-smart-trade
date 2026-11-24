@@ -323,6 +323,8 @@ async def trend_decision_diagnostics_r1():
     try:
         mtf = await _warmup_mtf_diagnostics()
         result = build(mtf)
+        from readiness_r1 import BUILD
+        result['readiness_build'] = BUILD
         result['version'] = app.version
         result['warmup'] = mtf.get('warmup')
         result['reconciliation'] = mtf.get('reconciliation')
@@ -368,7 +370,14 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
     mtf = await _warmup_mtf_diagnostics()
     chain = await option_chain(expiry_date)
     result = assess(mtf, chain.get('data'), expiry_date)
-    result['version'] = '0.4.0-R1-combined-warmup1'
+    result['version'] = app.version
+    from readiness_r1 import BUILD, candle_freshness
+    freshness = candle_freshness(mtf)
+    result['readiness_build'] = BUILD
+    result['candle_freshness'] = freshness
+    result['blockers'] = list(dict.fromkeys([*result['blockers'], *freshness['blockers']]))
+    if not freshness['gate_passed']:
+        result.update(candidate_side=None, strike=None, indicative_scenario=None, quote_diagnostics=None)
     result['warmup'] = mtf.get('warmup')
     result['reconciliation'] = mtf.get('reconciliation')
     # Only the scheduled candidate worker owns the shared WebSocket selection.
@@ -951,7 +960,7 @@ async def option_depth_correlation_status():
             'automatic_trading': False, 'decision': 'NO_TRADE',
             'option_depth_subscription_active': active,
             'option_subscription': sub,
-            'index_stream_connection': stream.status,
+            'index_stream_connection': stream.snapshot()['connection'],
             'quote_verified': False,
             'websocket_receipt_evidence': {'observed_at_utc': receipt_at if receipt_valid else None,
                                            'age_seconds': receipt_age if receipt_valid else None,

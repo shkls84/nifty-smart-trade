@@ -57,6 +57,9 @@ def build(mtf, now=None):
         reasons.append('CANDLE_QUALITY_NOT_CLEARED')
     if not mtf.get('independently_reconciled') or not all(x['reconciliation_verified'] for x in (five, fifteen)):
         reasons.append('INDEPENDENT_HISTORY_RECONCILIATION_NOT_VERIFIED')
+    from readiness_r1 import candle_freshness
+    freshness = candle_freshness(mtf, now)
+    reasons.extend(freshness['blockers'])
     eligible = not reasons
     return {'research_only': True, 'automatic_trading': False, 'decision': 'NO_TRADE',
             'signal_ready': False, 'trend_aligned': aligned,
@@ -64,5 +67,5 @@ def build(mtf, now=None):
             'indicative_side_only': ('CE' if a == 'UPWARD' else 'PE') if eligible else None,
             'timeframes': {'5': five, '15': fifteen},
             'candle_quality_flags': flags, 'independently_reconciled': mtf.get('independently_reconciled') is True,
-            'eligibility_blockers': reasons,
+            'eligibility_blockers': reasons, 'candle_freshness': freshness,
             'warning': 'Trend eligibility is not quote verification, a complete signal or trade authorization.'}

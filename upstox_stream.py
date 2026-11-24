@@ -84,8 +84,8 @@ def decode_ltpc(payload, instrument):
 
 
 def market_open():
-    now = datetime.now(IST)
-    return now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) < (15, 30)
+    from readiness_r1 import regular_session_open
+    return regular_session_open(datetime.now(IST))
 
 
 class Stream:
@@ -100,7 +100,7 @@ class Stream:
     def snapshot(self):
         age = round(time.time() - self.last_received, 1) if self.last_received else None
         live = self.status == 'connected' and market_open() and age is not None and age <= 10
-        return {'type': 'stream_status', 'connection': self.status, 'live': live,
+        return {'type': 'stream_status', 'connection': self.status if market_open() else 'market_closed', 'live': live,
                 'age_seconds': age, 'last_tick': self.last_tick if live else None,
                 'research_only': True, 'decision': 'NO_TRADE'}
 

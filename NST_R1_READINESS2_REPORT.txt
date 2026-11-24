@@ -1,0 +1,42 @@
+NST R1 readiness2 incremental patch, baseline consolidated1.
+D-01: confirmed differing holiday logic; shared regular session policy for index, option (via import), candidate and early monitor. 2026 only, special sessions not supported. REST cache uses separate pre/post-session policy, unchanged.
+D-02: explicit completed candle close-age and session gates in trend and manual diagnostics; stale candidate cleared by scheduled owner.
+D-10: manual diagnostic version aligned with app version.
+D-03/04: existing three-close rule retained, indicators observational; no strategy performance validation. D-05/06/07/08/09/11/12: existing regression suite exercised, live broker and browser end-to-end certification remain pending. No executable signals authorized.
+Upload these files to repository root on top of consolidated1.
+........................................................................ [ 20%]
+........................................................................ [ 41%]
+........................................................................ [ 61%]
+........................................................................ [ 82%]
+...............................................................          [100%]
+=============================== warnings summary ===============================
+main.py:31
+  /tmp/nst_next/nifty-smart-trade-main/main.py:31: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event('startup')
+
+../../../opt/pyvenv/lib/python3.13/site-packages/fastapi/applications.py:4579
+../../../opt/pyvenv/lib/python3.13/site-packages/fastapi/applications.py:4579
+  /opt/pyvenv/lib/python3.13/site-packages/fastapi/applications.py:4579: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+main.py:38
+  /tmp/nst_next/nifty-smart-trade-main/main.py:38: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event('shutdown')
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+351 passed, 4 warnings in 1.21s

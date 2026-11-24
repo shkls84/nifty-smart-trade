@@ -9,8 +9,7 @@ from upstox_stream import market_open
 
 
 def eligible():
-    day = datetime.now(ZoneInfo('Asia/Kolkata')).date()
-    return day.year == 2026 and market_open() and session_status(day)['status'] != 'VERIFIED_HOLIDAY'
+    return market_open()
 
 
 class CandidateRefresh:

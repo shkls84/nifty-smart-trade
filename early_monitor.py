@@ -69,7 +69,8 @@ def assess_verified_history(report, live_snapshot=None, now=None):
     else:
         reasons.append('NO_CLOSED_CANDLES')
     local = now.astimezone(IST)
-    if local.weekday() >= 5 or not ((9, 15) <= (local.hour, local.minute) < (15, 30)):
+    from readiness_r1 import regular_session_open
+    if not regular_session_open(now):
         reasons.append('OUTSIDE_NSE_SESSION')
     if live_snapshot is not None:
         if not live_snapshot.get('live'):
