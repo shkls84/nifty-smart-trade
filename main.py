@@ -340,8 +340,8 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
         try:
             result = await _manual_signal_diagnostics(expiry_date, select_contract=False)
             return apply_freshness_gate(result, candidate_refresh)
-        except BaseException:
-            candidate_refresh.invalidate()
+        except Exception:
+            # A failed read-only request must not clear the worker-owned subscription.
             raise
 
 

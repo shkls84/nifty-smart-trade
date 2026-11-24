@@ -1,0 +1,46 @@
+NST R1 consolidated offline build — 2026-11-24
+Baseline: nifty-smart-trade-main (9).zip + subsequent available patches. Exact remote deployment not independently verified.
+Build marker: R1-20261124-consolidated1 (option depth status).
+Full local pytest: 340 passed, 4 FastAPI on_event deprecation warnings.
+Python compileall: passed.
+Initial reconstructed run: 295 passed, 12 failed; restored missing BBO module, updated stale tests from available patches, restored candidate ownership and depth generation/receipt telemetry. Lifecycle fixes incorporated. Read-only diagnostics failures no longer invalidate worker. Display gate requires generation match.
+Tests use offline fixtures/mocks; no broker credentials or live network certification. Live reconnect/replay, exchange BBO timestamp provenance, live end-to-end signal readiness and actual deployment remain pending. NO_TRADE / research_only / automatic_trading false retained.
+Environment pip check reported unrelated moviepy/Pillow conflict; neither is an NST requirement.
+Upload all included files to repository root, replacing same names. Do not delete other files.
+
+........................................................................ [ 21%]
+........................................................................ [ 42%]
+........................................................................ [ 63%]
+........................................................................ [ 84%]
+....................................................                     [100%]
+=============================== warnings summary ===============================
+main.py:31
+  /tmp/nst_audit/nifty-smart-trade-main/main.py:31: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event('startup')
+
+../../../opt/pyvenv/lib/python3.13/site-packages/fastapi/applications.py:4579
+../../../opt/pyvenv/lib/python3.13/site-packages/fastapi/applications.py:4579
+  /opt/pyvenv/lib/python3.13/site-packages/fastapi/applications.py:4579: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+main.py:38
+  /tmp/nst_audit/nifty-smart-trade-main/main.py:38: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event('shutdown')
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+340 passed, 4 warnings in 1.25s

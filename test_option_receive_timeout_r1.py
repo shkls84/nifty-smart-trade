@@ -6,7 +6,7 @@ import option_subscription as module
 KEY = 'NSE_FO|64489'
 
 
-def test_three_receive_timeouts_force_reconnect(monkeypatch):
+def test_first_receive_timeout_forces_reconnect(monkeypatch):
     sub = module.OptionSubscription()
     sub.select(KEY)
     monkeypatch.setenv('UPSTOX_ACCESS_TOKEN', 'test-token')
@@ -39,7 +39,7 @@ def test_three_receive_timeouts_force_reconnect(monkeypatch):
         return await coro
 
     async def fake_sleep(_):
-        assert calls['receives'] == 3
+        assert calls['receives'] == 1
         assert sub.snapshot()['quote_verified'] is False
         assert sub.snapshot()['observed_top_book'] is None
         raise asyncio.CancelledError()
@@ -53,7 +53,7 @@ def test_three_receive_timeouts_force_reconnect(monkeypatch):
         asyncio.run(sub.run())
     except asyncio.CancelledError:
         pass
-    assert calls == {'authorizations': 1, 'receives': 3, 'connections': 1}
+    assert calls == {'authorizations': 1, 'receives': 1, 'connections': 1}
     assert sub.status == 'disconnected'
     assert sub.last_error == 'WebSocketReceiveTimeout'
     assert sub.snapshot()['decision'] == 'NO_TRADE'

@@ -10,6 +10,7 @@ def connected():
     sub = OptionSubscription()
     sub.select(KEY)
     sub.status = 'connected'
+    assert sub.production_guard.subscribe(KEY, sub.generation)
     return sub
 
 def test_matching_frame_decodes_but_does_not_certify():
@@ -26,6 +27,7 @@ def test_old_generation_and_old_key_cannot_inject_depth():
     gen = sub.generation
     sub.select('NSE_FO|other')
     sub.status = 'connected'
+    assert sub.production_guard.subscribe(KEY, sub.generation)
     assert not sub.observe_frame(frame(), expected_key=KEY, generation=gen)
     assert sub.snapshot()['observed_top_book'] is None
 

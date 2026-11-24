@@ -26,8 +26,8 @@ def test_unrelated_frames_do_not_reset_receive_timeout_budget(monkeypatch):
             assert json.loads(payload)['data']['instrumentKeys'] == [KEY]
         async def recv(self):
             calls['recv'] += 1
-            if calls['recv'] in (2, 4):
-                return b'\x00'  # unrelated or empty protobuf frame
+            if calls['recv'] in (1, 2):
+                return b''  # unrelated or empty protobuf frame
             raise asyncio.TimeoutError()
     async def fake_wait_for(coro, timeout): return await coro
     async def fake_sleep(_): raise asyncio.CancelledError()
@@ -38,7 +38,7 @@ def test_unrelated_frames_do_not_reset_receive_timeout_budget(monkeypatch):
     monkeypatch.setattr(module.asyncio, 'sleep', fake_sleep)
     try: asyncio.run(sub.run())
     except asyncio.CancelledError: pass
-    assert calls['recv'] == 5
+    assert calls['recv'] == 3
     assert sub.last_error == 'WebSocketReceiveTimeout'
     assert sub.snapshot()['quote_verified'] is False
     assert sub.snapshot()['decision'] == 'NO_TRADE'

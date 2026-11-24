@@ -18,9 +18,9 @@ def apply_freshness_gate(result, worker):
         blockers.append('CANDIDATE_IDENTITY_UNVERIFIED')
     blockers.extend(identity['reasons'])
     result['candidate_freshness'] = {
-        'candidate_fresh': fresh, 'candidate_identity_matches': matched,
         'worker_candidate_instrument_key': worker.candidate_key,
         'selected_instrument_key': key,
+        'candidate_fresh': fresh, 'candidate_identity_matches': matched,
         'quote_contract_key_matches': identity['contract_key_matches'],
         'candidate_max_age_seconds': worker.max_age,
         'gate_passed': fresh and matched and identity['quote_identity_verified'],

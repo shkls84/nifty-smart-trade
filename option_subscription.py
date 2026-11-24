@@ -68,6 +68,7 @@ class OptionSubscription:
         self.received_at = None
         self.feed_received_at = None
         self.last_depth = None
+        self.last_depth_generation = None
         self.last_error = None
         self.last_frame_status = None
         self.matching_frames = 0
@@ -75,6 +76,17 @@ class OptionSubscription:
         self.connection_started_monotonic = None
         self.last_matching_monotonic = None
         self.task = None
+        self.recovery_count = 0
+        self.last_recovery_reason = None
+
+    def _clear_connection(self, reason):
+        self.production_guard.invalidate()
+        self.received_at = self.feed_received_at = self.last_depth = None
+        self.last_depth_generation = None
+        self.connection_started_monotonic = self.last_matching_monotonic = None
+        self.status = 'disconnected'
+        self.recovery_count += 1
+        self.last_recovery_reason = reason
 
     def select(self, key):
         if key is not None and (not isinstance(key, str) or not key.startswith('NSE_FO|')
@@ -86,6 +98,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_depth_generation = None
             self.last_frame_status = None
             self.last_error = None  # Previous contract errors must not follow a new selection.
             self.matching_frames = 0
@@ -104,14 +117,21 @@ class OptionSubscription:
         session_open = market_open()
         live = self.status == 'connected' and self.connection_started_monotonic is not None
         elapsed = max(0.0, time.monotonic() - (self.last_matching_monotonic if self.last_matching_monotonic is not None else self.connection_started_monotonic)) if live else None
-        return {'instrument_key': self.key, 'subscription_mode': 'full' if self.key else None,
+        generation_matches = bool(self.last_depth is not None and self.last_depth_generation == self.generation and self.production_guard.subscribed and self.production_guard.generation == self.generation and self.production_guard.key == self.key)
+        return {'depth_current_generation_matches': generation_matches,
+                'websocket_receipt_at_utc': datetime.fromtimestamp(self.received_at, timezone.utc).isoformat() if generation_matches and self.received_at is not None else None,
+                'websocket_receipt_age_seconds': round(age, 3) if generation_matches and age is not None else None,
+                'recovery_build': 'R1-20261124-consolidated1',
+                'recovery_count': self.recovery_count,
+                'last_recovery_reason': self.last_recovery_reason,
+                'instrument_key': self.key, 'subscription_mode': 'full' if self.key else None,
                 'connection': self.status, 'connection_generation': self.generation,
                 'feed_seen': feed_age is not None and 0 <= feed_age <= 10 and self.status == 'connected',
                 'feed_age_seconds': round(feed_age, 2) if feed_age is not None else None,
                 'depth_decoded': self.last_depth is not None and age is not None and 0 <= age <= 10 and self.status == 'connected',
                 'observed_top_book': self.last_depth if age is not None and 0 <= age <= 10 and self.status == 'connected' else None,
                 'market_session_open_at_snapshot': session_open,
-                'depth_safe_to_display': bool(session_open and live and self.last_depth is not None and age is not None and 0 <= age <= 10),
+                'depth_safe_to_display': bool(session_open and live and generation_matches and age is not None and 0 <= age <= 10),
                 'exchange_bid_ask_timestamp_verified': False,
                 'quote_verified': False, 'research_only': True, 'decision': 'NO_TRADE',
                 'production_depth_guard': self.production_guard.snapshot(),
@@ -142,6 +162,7 @@ class OptionSubscription:
             self.last_frame_status = 'MALFORMED_PROTOBUF'
             self.received_at = None
             self.last_depth = None
+            self.last_depth_generation = None
             self.production_guard.invalidate()
             return False
         if not matching:
@@ -159,6 +180,7 @@ class OptionSubscription:
         if depth is None:
             self.production_guard.invalidate()
             self.last_depth = None
+            self.last_depth_generation = None
             self.received_at = None
             self.last_frame_status = 'MATCHING_FEED_DEPTH_UNDECODABLE'
             return True
@@ -167,10 +189,12 @@ class OptionSubscription:
         ask = depth.get('ask') if isinstance(depth, dict) else None
         if not self.production_guard.observe(key=expected_key, generation=generation, bid=bid, ask=ask):
             self.last_depth = None
+            self.last_depth_generation = None
             self.received_at = None
             self.last_frame_status = 'PRODUCTION_DEPTH_GUARD_REJECTED'
             return True
         self.last_depth = depth
+        self.last_depth_generation = generation
         self.received_at = observed
         self.last_frame_status = 'MATCHING_FEED_DEPTH_DECODED_UNVERIFIED'
         return True
@@ -184,6 +208,7 @@ class OptionSubscription:
                 self.feed_received_at = None
                 self.received_at = None
                 self.last_depth = None
+                self.last_depth_generation = None
                 await asyncio.sleep(2)
                 continue
             token = os.getenv('UPSTOX_ACCESS_TOKEN', '').strip()
@@ -193,6 +218,7 @@ class OptionSubscription:
                 self.feed_received_at = None
                 self.received_at = None
                 self.last_depth = None
+                self.last_depth_generation = None
                 await asyncio.sleep(15)
                 continue
             key = self.key
@@ -202,6 +228,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_depth_generation = None
             self.last_frame_status = None
             self.matching_frames = 0
             self.unrelated_frames = 0
@@ -243,13 +270,18 @@ class OptionSubscription:
                         if elapsed >= 30:
                             self.last_error = 'SelectedContractFeedTimeout'
                             self.last_frame_status = 'SELECTED_CONTRACT_FEED_TIMEOUT'
+                            self._clear_connection('SelectedContractFeedTimeout')
                             break
                         try:
                             raw = await asyncio.wait_for(ws.recv(), timeout=min(10, max(0.001, 30 - elapsed)))
                         except asyncio.TimeoutError:
+                            if self.key != key or self.generation != connection_generation:
+                                break
+                            self._clear_connection('WebSocketReceiveTimeout')
                             self.production_guard.invalidate()
                             self.received_at = None
                             self.last_depth = None
+                            self.last_depth_generation = None
                             self.feed_received_at = None
                             self.last_frame_status = 'WEBSOCKET_RECEIVE_TIMEOUT'
                             # The guard was invalidated; never keep reading on
@@ -259,15 +291,23 @@ class OptionSubscription:
                         # Unrelated frames or malformed payloads are not liveness
                         # evidence for the selected option contract.  Do not reset
                         # the timeout budget unless its own feed is observed.
+                        if self.key != key or self.generation != connection_generation:
+                            break
+                        if not market_open():
+                            self._clear_connection('MarketClosed')
+                            break
                         matched = self.observe_frame(raw, expected_key=key, generation=connection_generation)
                         if not self.production_guard.snapshot()['subscribed']:
                             # A malformed matching frame invalidates the guard.
                             # Do not remain connected with an invalidated guard.
                             self.last_error = 'DepthGuardInvalidated'
+                            self._clear_connection('DepthGuardInvalidated')
                             break
                         if matched:
                             last_matching_monotonic = self.last_matching_monotonic
             except asyncio.CancelledError:
+                if self.key == key and self.generation == connection_generation:
+                    self._clear_connection('WorkerCancelled')
                 raise
             except Exception as exc:
                 if self.key == key and self.generation == connection_generation:
@@ -279,6 +319,7 @@ class OptionSubscription:
             self.received_at = None
             self.feed_received_at = None
             self.last_depth = None
+            self.last_depth_generation = None
             self.connection_started_monotonic = None
             self.last_matching_monotonic = None
             # A newer selection owns the status; the obsolete socket must not overwrite it.
@@ -294,6 +335,7 @@ class OptionSubscription:
 
     async def stop(self):
         if self.task:
+            self._clear_connection('WorkerStopped')
             self.task.cancel()
             with suppress(asyncio.CancelledError):
                 await self.task

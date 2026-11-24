@@ -11,6 +11,9 @@ def _connected_with_recent_depth():
     sub.received_at = time.time()
     sub.feed_received_at = time.time()
     sub.last_depth = {'bid': 100, 'ask': 101}
+    sub.last_depth_generation = sub.generation
+    assert sub.production_guard.subscribe(sub.key, sub.generation)
+    assert sub.production_guard.observe(key=sub.key, generation=sub.generation, bid=100, ask=101)
     sub.connection_started_monotonic = time.monotonic()
     sub.last_matching_monotonic = time.monotonic()
     return sub

@@ -27,7 +27,7 @@ def test_continuous_unrelated_frames_trigger_selected_contract_deadline(monkeypa
         async def recv(self):
             ticks['recv'] += 1
             ticks['time'] += 4
-            return b'\x00'  # unrelated/empty frame, but socket never times out
+            return b''  # unrelated/empty frame, but socket never times out
     async def fake_wait_for(coro, timeout): return await coro
     async def fake_sleep(_): raise asyncio.CancelledError()
     monkeypatch.setattr(module, 'market_open', lambda: True)
