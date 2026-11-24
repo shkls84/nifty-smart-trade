@@ -35,10 +35,15 @@ async def on_startup():
     await option_subscription.start()
     await candidate_refresh.start()
     await start_strategy_archive_r1()
+    from strategy_prospective_r1 import collector
+    if os.getenv("NST_PROSPECTIVE_ENABLED") == "1":
+        collector.start(option_subscription.snapshot, candidate_refresh)
 
 @app.on_event('shutdown')
 async def on_shutdown():
     from strategy_archive_r1 import archive
+    from strategy_prospective_r1 import collector
+    await collector.stop()
     await archive.stop()
     await candidate_refresh.stop()
     await stop_stream()
@@ -1026,3 +1031,19 @@ async def strategy_archive_r1():
 async def strategy_risk_r1():
     from strategy_risk_r1 import status
     return status()
+
+@app.get('/api/strategy-prospective-r1')
+async def strategy_prospective_r1():
+    from strategy_prospective_r1 import collector
+    return collector.report()
+
+@app.get('/api/strategy-expired-probe-r1')
+async def strategy_expired_probe_r1():
+    from strategy_prospective_r1 import expired_probe
+    if os.getenv('NST_EXPIRED_PROBE_ENABLED') != '1':
+        return {'status':'DISABLED','research_only':True,'decision':'NO_TRADE'}
+    try:
+        expiry=date.fromisoformat(os.getenv('NST_EXPIRED_PROBE_DATE',''))
+        return await expired_probe(get_json,expiry,expiry)
+    except ValueError:
+        return {'status':'INVALID_PROBE_DATE','research_only':True,'decision':'NO_TRADE'}
