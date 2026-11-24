@@ -6,7 +6,7 @@ from strategy_history_r1 import collect
 from mtf_warmup import build_warmup
 from strategy_comparison_r1 import compare
 from strategy_durable_r1 import RemoteArchive, config
-BUILD='R1-20261124-strategy9'
+BUILD='R1-20261124-strategy10'
 
 def db(path):
     c=sqlite3.connect(path,timeout=5)
