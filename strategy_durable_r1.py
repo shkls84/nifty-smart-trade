@@ -7,6 +7,15 @@ class RemoteArchive:
         url,key=settings
         self.url=url+'/rest/v1/nst_strategy_sessions'
         self.headers={'apikey':key,'Authorization':'Bearer '+key}
+    async def inventory(self,key,days):
+        expected={str(d) for d in days}
+        if not expected: return set()
+        async with httpx.AsyncClient(timeout=25) as c:
+            r=await c.get(self.url,headers=self.headers,params={'instrument_key':'eq.'+key,'trading_date':'in.('+','.join(sorted(expected))+')','select':'trading_date','limit':str(len(expected))})
+            r.raise_for_status(); rows=r.json()
+        dates=[row['trading_date'] for row in rows]
+        if len(set(dates))!=len(dates) or not set(dates)<=expected: raise ValueError('Unexpected inventory')
+        return set(dates)
     async def load(self,key,day):
         async with httpx.AsyncClient(timeout=25) as c:
             r=await c.get(self.url,headers=self.headers,params={'instrument_key':'eq.'+key,'trading_date':'eq.'+str(day),'select':'payload,sha256','limit':'1'})
