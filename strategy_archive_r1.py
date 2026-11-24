@@ -5,7 +5,8 @@ from contextlib import closing
 from strategy_history_r1 import collect
 from mtf_warmup import build_warmup
 from strategy_comparison_r1 import compare
-BUILD='R1-20261124-strategy7'
+from strategy_durable_r1 import RemoteArchive, config
+BUILD='R1-20261124-strategy8'
 
 def db(path):
     c=sqlite3.connect(path,timeout=5)
@@ -29,6 +30,9 @@ class Archive:
     def start(self,days,fetch,key,path):
         if self.task and not self.task.done(): return self.snapshot()
         self.state={'status':'RUNNING','requested_sessions':len(days),'accepted_sessions':0,'fetch_failures':[],'storage_path_configured':bool(os.getenv('NST_STRATEGY_DB_PATH'))}
+        settings=config()
+        self.remote=RemoteArchive(settings) if settings else None
+        self.state.update(storage_backend='supabase' if self.remote else 'sqlite', durable_readback_sessions=0, resumed_sessions=0, storage_error=None)
         self.task=asyncio.create_task(self.run(days,fetch,key,path)); return self.snapshot()
     async def stop(self):
         if self.task and not self.task.done():
@@ -39,7 +43,7 @@ class Archive:
         one=[]; five=[]; fifteen=[]; now=datetime.now(timezone.utc)
         try:
             for day in sorted(set(days)):
-                cached=await asyncio.to_thread(load,path,key,day)
+                cached=await self.remote.load(key,day) if self.remote else await asyncio.to_thread(load,path,key,day)
                 for attempt in range(3):
                     rows={}
                     async def read(n,d):
@@ -50,7 +54,11 @@ class Archive:
                         rows[str(n)]=p['candles']; return p
                     result=await collect([day],read,now)
                     if result['accepted_sessions']:
-                        await asyncio.to_thread(save,path,key,day,rows)
+                        if self.remote:
+                            if cached is None: await self.remote.save(key,day,rows)
+                            self.state['durable_readback_sessions']+=1
+                        elif cached is None: await asyncio.to_thread(save,path,key,day,rows)
+                        if cached is not None: self.state['resumed_sessions']+=1
                         one.append(rows['1']); five.extend(rows['5']); fifteen.extend(rows['15']); self.state['accepted_sessions']=len(one); break
                     cached=None
                     if attempt<2: await asyncio.sleep(2*(attempt+1))
@@ -65,5 +73,5 @@ class Archive:
         except asyncio.CancelledError:
             self.state['status']='CANCELLED'; raise
         except Exception as exc:
-            self.state.update(status='FAILED',error_type=type(exc).__name__)
+            self.state.update(status='FAILED',error_type=type(exc).__name__,storage_error='ARCHIVE_OR_EVALUATION_ERROR')
 archive=Archive()
