@@ -1058,3 +1058,8 @@ async def strategy_premium_r1():
         return await probe(get_json,expiry,expiry)
     except ValueError:
         return {'status':'INVALID_DATE','decision':'NO_TRADE'}
+
+@app.get('/api/strategy-dynamic-r1')
+async def strategy_dynamic_r1():
+    from strategy_dynamic_r1 import status
+    return status()
