@@ -1,0 +1,5 @@
+Strategy4 research patch, baseline Strategy3 + Readiness2 + Consolidated1 on source ZIP (9).
+Baseline pytest: 356 passed, 4 warnings. Final pytest: 359 passed, 4 warnings (FastAPI deprecated events).
+Eight fixed rules, chronological session split, bounded indicator lookback, next contiguous index bar outcome. No strategy selection or trading authorization.
+Endpoint /api/strategy-comparison-r1 uses existing three-previous-session warmup. 60-session target is reported, NOT fetched by this patch. Extended historical acquisition, actual holdout performance, option premium data, costs and live certification remain pending. No options PnL claims.
+Upload only three Python files; report optional. Existing Strategy3 endpoint preserved.

@@ -988,3 +988,11 @@ async def strategy_research_r1():
         return compare(await _warmup_mtf_diagnostics())
     except Exception as exc:
         return {'strategy_build': BUILD, 'research_only': True, 'automatic_trading': False, 'decision': 'NO_TRADE', 'signal_ready': False, 'strategy_validated': False, 'status': 'EVIDENCE_UNAVAILABLE', 'error_type': type(exc).__name__}
+
+@app.get('/api/strategy-comparison-r1')
+async def strategy_comparison_r1():
+    from strategy_comparison_r1 import compare, BUILD
+    try:
+        return compare(await _warmup_mtf_diagnostics())
+    except Exception as exc:
+        return {'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'strategy_validated':False,'status':'EVIDENCE_UNAVAILABLE','error_type':type(exc).__name__}
