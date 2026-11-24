@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from strategy_research_r1 import _bars, _direction, _confirmed
 from indicators import analyze
 from strategy_patterns_r1 import RULES as PATTERN_RULES, selections
+from strategy_combined_r1 import select as combined_select, report as combined_report, evidence_report, risk_status
 BUILD='R1-20261124-strategy7'
 RULES=('baseline','indicator_filter','ema','rsi','macd','atr','breakout','weighted')
 IST=ZoneInfo('Asia/Kolkata')
@@ -38,7 +39,7 @@ def advanced(events,days):
 def compare(mtf):
     frames=mtf.get('timeframes',{}); f=_bars(frames.get('5',{}).get('candles',[]),5); s=_bars(frames.get('15',{}).get('candles',[]),15)
     days=sorted({t.astimezone(IST).date() for t,_ in f}); split=days[max(1,int(len(days)*.7))] if len(days)>1 else None
-    stats={k:{r:blank() for r in RULES} for k in ('all','development','holdout')}; j=0; events=[]; pattern_events=[]
+    stats={k:{r:blank() for r in RULES} for k in ('all','development','holdout')}; j=0; events=[]; pattern_events=[]; combined_events=[]; evidence=[]
     # Fixed rules; bounded indicator history, no fitting on holdout.
     for i in range(49,len(f)-1):
         t,row=f[i]; nt,nxt=f[i+1]; cutoff=t+timedelta(minutes=5)
@@ -53,7 +54,11 @@ def compare(mtf):
         change=side*(float(nxt['close'])-float(nxt['open']))
         partition='holdout' if split and t.astimezone(IST).date()>=split else 'development'
         delta=float(b[-1]['close'])-bb['ema50']; regime='sideways' if abs(delta)<=.25*bb['atr14'] else 'bullish' if delta>0 else 'bearish'
-        for rule,ok in selections(f[max(0,i-20):i+1],s[max(0,j-21):j],side,aa,bb).items():
+        patterns=selections(f[max(0,i-20):i+1],s[max(0,j-21):j],side,aa,bb)
+        for rule,ok in combined_select(side,regime,both,patterns).items():
+            if ok: combined_events.append((t.astimezone(IST).date(),side,regime,rule,change))
+        evidence.append((sum(both.values()),change,patterns["atr_strict"] and patterns["engulfing"],change>=aa["atr14"]))
+        for rule,ok in patterns.items():
             if ok: pattern_events.append((t.astimezone(IST).date(),side,regime,rule,change))
         for rule,ok in selected.items():
             if not ok: continue
@@ -67,4 +72,4 @@ def compare(mtf):
             d['directional_hit_rate']=d['correct']/d['observations'] if d['observations'] else None
             d['mean_signed_index_points']=d['signed_index_points']/d['observations'] if d['observations'] else None
     pattern_report={'build':'R1-20261124-strategy10','exploratory_only':True,'all':summarize(pattern_events,PATTERN_RULES),'development':summarize((e for e in pattern_events if not split or e[0]<split),PATTERN_RULES),'holdout':summarize((e for e in pattern_events if split and e[0]>=split),PATTERN_RULES),'side':{name:summarize((e for e in pattern_events if e[1]==side),PATTERN_RULES) for name,side in [('CE',1),('PE',-1)]},'atr_baseline_identical_counts':stats['all']['atr']['observations']==stats['all']['baseline']['observations'],'prospective_validation_required':True,'options_risk_validation':'BLOCKED_NO_HISTORICAL_OPTION_QUOTES'}
-    return {'pattern_research':pattern_report,'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'strategy_validated':False,'advanced_research':advanced(events,days),'comparison':stats['all'],'development':stats['development'],'holdout':stats['holdout'],'observed_session_dates':len(days),'holdout_start':str(split) if split else None,'historical_source_reconciled':mtf.get('independently_reconciled') is True,'minimum_research_sessions':60,'sample_target_met':len(days)>=60,'method':'Fixed rules; chronological 70/30 session split; up to 250 prior bars per indicator; next contiguous 5m index open-to-close; no options PnL or costs; holdout not used for rule selection.'}
+    return {'combined_research':combined_report(combined_events,days,split,summarize),'evidence_research':evidence_report(evidence),'options_risk_research':risk_status(),'pattern_research':pattern_report,'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'strategy_validated':False,'advanced_research':advanced(events,days),'comparison':stats['all'],'development':stats['development'],'holdout':stats['holdout'],'observed_session_dates':len(days),'holdout_start':str(split) if split else None,'historical_source_reconciled':mtf.get('independently_reconciled') is True,'minimum_research_sessions':60,'sample_target_met':len(days)>=60,'method':'Fixed rules; chronological 70/30 session split; up to 250 prior bars per indicator; next contiguous 5m index open-to-close; no options PnL or costs; holdout not used for rule selection.'}
