@@ -1047,3 +1047,14 @@ async def strategy_expired_probe_r1():
         return await expired_probe(get_json,expiry,expiry)
     except ValueError:
         return {'status':'INVALID_PROBE_DATE','research_only':True,'decision':'NO_TRADE'}
+
+@app.get('/api/strategy-premium-r1')
+async def strategy_premium_r1():
+    from strategy_premium_r1 import probe
+    if os.getenv('NST_EXPIRED_PROBE_ENABLED')!='1':
+        return {'status':'DISABLED','decision':'NO_TRADE'}
+    try:
+        expiry=date.fromisoformat(os.getenv('NST_EXPIRED_PROBE_DATE',''))
+        return await probe(get_json,expiry,expiry)
+    except ValueError:
+        return {'status':'INVALID_DATE','decision':'NO_TRADE'}
