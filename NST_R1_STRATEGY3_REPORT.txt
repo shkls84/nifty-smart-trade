@@ -1,0 +1,5 @@
+Baseline: original (9) ZIP + consolidated1 + readiness2.
+pytest -q: 356 passed, 4 FastAPI deprecation warnings.
+New tests: 5 synthetic tests; no broker data accessed.
+Research endpoint /api/strategy-research-r1; compares next contiguous 5m index direction, not option returns.
+No signal policy change; live validation and independent out-of-sample strategy evaluation pending.
