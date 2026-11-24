@@ -34,9 +34,12 @@ async def on_startup():
     from option_subscription import option_subscription
     await option_subscription.start()
     await candidate_refresh.start()
+    await start_strategy_archive_r1()
 
 @app.on_event('shutdown')
 async def on_shutdown():
+    from strategy_archive_r1 import archive
+    await archive.stop()
     await candidate_refresh.stop()
     await stop_stream()
     from option_subscription import option_subscription
@@ -1007,3 +1010,14 @@ async def strategy_history_batch_r1(offset: int = Query(0,ge=0,le=90), count: in
         return await collect(selected,fetch_candles)
     except Exception as exc:
         return {'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','strategy_validated':False,'error_type':type(exc).__name__}
+
+# Opt-in at deployment, no public endpoint can trigger expensive collection.
+async def start_strategy_archive_r1():
+    from strategy_archive_r1 import archive
+    if os.getenv('NST_STRATEGY_ARCHIVE_ENABLED') == '1':
+        archive.start(recent_completed_sessions(count=90),fetch_candles,os.getenv('NIFTY_INSTRUMENT_KEY',KEY),os.getenv('NST_STRATEGY_DB_PATH','strategy_history.sqlite3'))
+
+@app.get('/api/strategy-archive-r1')
+async def strategy_archive_r1():
+    from strategy_archive_r1 import archive
+    return archive.snapshot()

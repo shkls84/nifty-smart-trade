@@ -14,7 +14,7 @@ def flags(rows, side, a):
             'macd': side*h>0,
             'atr': 0.0003<=atr/c<=0.005,
             'breakout': c>max(float(x['high']) for x in prev) if side==1 else c<min(float(x['low']) for x in prev)}
-def blank(): return {'observations':0,'correct':0,'wrong':0,'flat':0,'signed_index_points':0.0}
+def blank(): return {'observations':0,'correct':0,'wrong':0,'flat':0,'signed_index_points':0.0,'peak_index_points':0.0,'max_drawdown_index_points':0.0}
 def compare(mtf):
     frames=mtf.get('timeframes',{}); f=_bars(frames.get('5',{}).get('candles',[]),5); s=_bars(frames.get('15',{}).get('candles',[]),15)
     days=sorted({t.astimezone(IST).date() for t,_ in f}); split=days[max(1,int(len(days)*.7))] if len(days)>1 else None
@@ -36,6 +36,10 @@ def compare(mtf):
             if not ok: continue
             for part in ('all',partition):
                 d=stats[part][rule]; d['observations']+=1; d['correct' if change>0 else 'wrong' if change<0 else 'flat']+=1; d['signed_index_points']+=change
+                d['peak_index_points']=max(d['peak_index_points'],d['signed_index_points'])
+                d['max_drawdown_index_points']=max(d['max_drawdown_index_points'],d['peak_index_points']-d['signed_index_points'])
     for part in stats.values():
-        for d in part.values(): d['directional_hit_rate']=d['correct']/d['observations'] if d['observations'] else None
+        for d in part.values():
+            d['directional_hit_rate']=d['correct']/d['observations'] if d['observations'] else None
+            d['mean_signed_index_points']=d['signed_index_points']/d['observations'] if d['observations'] else None
     return {'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'strategy_validated':False,'comparison':stats['all'],'development':stats['development'],'holdout':stats['holdout'],'observed_session_dates':len(days),'holdout_start':str(split) if split else None,'historical_source_reconciled':mtf.get('independently_reconciled') is True,'minimum_research_sessions':60,'sample_target_met':len(days)>=60,'method':'Fixed rules; chronological 70/30 session split; up to 250 prior bars per indicator; next contiguous 5m index open-to-close; no options PnL or costs; holdout not used for rule selection.'}
