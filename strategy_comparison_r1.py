@@ -3,7 +3,7 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 from strategy_research_r1 import _bars, _direction, _confirmed
 from indicators import analyze
-BUILD='R1-20261124-strategy4'
+BUILD='R1-20261124-strategy7'
 RULES=('baseline','indicator_filter','ema','rsi','macd','atr','breakout','weighted')
 IST=ZoneInfo('Asia/Kolkata')
 def flags(rows, side, a):
@@ -15,10 +15,29 @@ def flags(rows, side, a):
             'atr': 0.0003<=atr/c<=0.005,
             'breakout': c>max(float(x['high']) for x in prev) if side==1 else c<min(float(x['low']) for x in prev)}
 def blank(): return {'observations':0,'correct':0,'wrong':0,'flat':0,'signed_index_points':0.0,'peak_index_points':0.0,'max_drawdown_index_points':0.0}
+def summarize(events):
+    out={r:blank() for r in RULES}
+    for day,side,regime,rule,change in events:
+        d=out[rule]; d['observations']+=1; d['correct' if change>0 else 'wrong' if change<0 else 'flat']+=1
+        d['signed_index_points']+=change
+        d['peak_index_points']=max(d['peak_index_points'],d['signed_index_points'])
+        d['max_drawdown_index_points']=max(d['max_drawdown_index_points'],d['peak_index_points']-d['signed_index_points'])
+    for d in out.values():
+        n=d['observations']; d['directional_hit_rate']=d['correct']/n if n else None
+        d['mean_signed_index_points']=d['signed_index_points']/n if n else None
+    return out
+
+def advanced(events,days):
+    windows=[]
+    for i in range(30,len(days)-9,10):
+        train=set(days[i-30:i]); test=set(days[i:i+10])
+        windows.append({'development_start':str(days[i-30]),'development_end':str(days[i-1]),'evaluation_start':str(days[i]),'evaluation_end':str(days[i+9]),'development':summarize(e for e in events if e[0] in train),'evaluation':summarize(e for e in events if e[0] in test)})
+    return {'walk_forward_fixed_rules':windows,'side':{name:summarize(e for e in events if e[1]==side) for name,side in [('CE',1),('PE',-1)]},'prior_15m_regime':{r:summarize(e for e in events if e[2]==r) for r in ('bullish','bearish','sideways')},'session_baseline':{str(d):summarize(e for e in events if e[0]==d)['baseline'] for d in days},'options_backtest_status':'BLOCKED_NO_HISTORICAL_OPTION_QUOTES','confidence_calibrated':False,'major_move_validated':False,'regime_method':'Prior completed 15m close versus EMA50, within 0.25 ATR classified sideways; descriptive only.'}
+
 def compare(mtf):
     frames=mtf.get('timeframes',{}); f=_bars(frames.get('5',{}).get('candles',[]),5); s=_bars(frames.get('15',{}).get('candles',[]),15)
     days=sorted({t.astimezone(IST).date() for t,_ in f}); split=days[max(1,int(len(days)*.7))] if len(days)>1 else None
-    stats={k:{r:blank() for r in RULES} for k in ('all','development','holdout')}; j=0
+    stats={k:{r:blank() for r in RULES} for k in ('all','development','holdout')}; j=0; events=[]
     # Fixed rules; bounded indicator history, no fitting on holdout.
     for i in range(49,len(f)-1):
         t,row=f[i]; nt,nxt=f[i+1]; cutoff=t+timedelta(minutes=5)
@@ -28,12 +47,14 @@ def compare(mtf):
         a=[r for _,r in f[max(0,i-249):i+1]]; b=[r for _,r in s[max(0,j-250):j]]
         side=_direction(a)
         if not side or side!=_direction(b): continue
-        x,y=flags(a,side,analyze(a)),flags(b,side,analyze(b)); both={k:x[k] and y[k] for k in x}
+        aa,bb=analyze(a),analyze(b); x,y=flags(a,side,aa),flags(b,side,bb); both={k:x[k] and y[k] for k in x}
         selected={'baseline':True,'indicator_filter':_confirmed(a,side) and _confirmed(b,side),**both,'weighted':sum(both.values())>=3}
         change=side*(float(nxt['close'])-float(nxt['open']))
         partition='holdout' if split and t.astimezone(IST).date()>=split else 'development'
+        delta=float(b[-1]['close'])-bb['ema50']; regime='sideways' if abs(delta)<=.25*bb['atr14'] else 'bullish' if delta>0 else 'bearish'
         for rule,ok in selected.items():
             if not ok: continue
+            events.append((t.astimezone(IST).date(),side,regime,rule,change))
             for part in ('all',partition):
                 d=stats[part][rule]; d['observations']+=1; d['correct' if change>0 else 'wrong' if change<0 else 'flat']+=1; d['signed_index_points']+=change
                 d['peak_index_points']=max(d['peak_index_points'],d['signed_index_points'])
@@ -42,4 +63,4 @@ def compare(mtf):
         for d in part.values():
             d['directional_hit_rate']=d['correct']/d['observations'] if d['observations'] else None
             d['mean_signed_index_points']=d['signed_index_points']/d['observations'] if d['observations'] else None
-    return {'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'strategy_validated':False,'comparison':stats['all'],'development':stats['development'],'holdout':stats['holdout'],'observed_session_dates':len(days),'holdout_start':str(split) if split else None,'historical_source_reconciled':mtf.get('independently_reconciled') is True,'minimum_research_sessions':60,'sample_target_met':len(days)>=60,'method':'Fixed rules; chronological 70/30 session split; up to 250 prior bars per indicator; next contiguous 5m index open-to-close; no options PnL or costs; holdout not used for rule selection.'}
+    return {'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'strategy_validated':False,'advanced_research':advanced(events,days),'comparison':stats['all'],'development':stats['development'],'holdout':stats['holdout'],'observed_session_dates':len(days),'holdout_start':str(split) if split else None,'historical_source_reconciled':mtf.get('independently_reconciled') is True,'minimum_research_sessions':60,'sample_target_met':len(days)>=60,'method':'Fixed rules; chronological 70/30 session split; up to 250 prior bars per indicator; next contiguous 5m index open-to-close; no options PnL or costs; holdout not used for rule selection.'}

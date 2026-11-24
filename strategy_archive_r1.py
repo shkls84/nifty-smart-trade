@@ -5,7 +5,7 @@ from contextlib import closing
 from strategy_history_r1 import collect
 from mtf_warmup import build_warmup
 from strategy_comparison_r1 import compare
-BUILD='R1-20261124-strategy6'
+BUILD='R1-20261124-strategy7'
 
 def db(path):
     c=sqlite3.connect(path,timeout=5)
