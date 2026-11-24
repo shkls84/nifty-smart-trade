@@ -1021,3 +1021,8 @@ async def start_strategy_archive_r1():
 async def strategy_archive_r1():
     from strategy_archive_r1 import archive
     return archive.snapshot()
+
+@app.get('/api/strategy-risk-r1')
+async def strategy_risk_r1():
+    from strategy_risk_r1 import status
+    return status()
