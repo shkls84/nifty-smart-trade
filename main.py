@@ -996,3 +996,14 @@ async def strategy_comparison_r1():
         return compare(await _warmup_mtf_diagnostics())
     except Exception as exc:
         return {'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'strategy_validated':False,'status':'EVIDENCE_UNAVAILABLE','error_type':type(exc).__name__}
+
+@app.get('/api/strategy-history-batch-r1')
+async def strategy_history_batch_r1(offset: int = Query(0,ge=0,le=90), count: int = Query(3,ge=1,le=5)):
+    """Small bounded diagnostic batches, separate from live warmup."""
+    from strategy_history_r1 import collect, BUILD
+    days=recent_completed_sessions(count=offset+count)
+    selected=days[:count]
+    try:
+        return await collect(selected,fetch_candles)
+    except Exception as exc:
+        return {'strategy_build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','strategy_validated':False,'error_type':type(exc).__name__}

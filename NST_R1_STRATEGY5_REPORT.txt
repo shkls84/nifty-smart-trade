@@ -1,0 +1,1 @@
+Strategy5 bounded history pilot: 361 offline tests passed, 4 warnings. No live broker test. Endpoint fetches up to 5 sessions per request; no cross-batch persistence or 60-session validation yet. Existing safety gates retained.
