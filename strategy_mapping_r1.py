@@ -3,7 +3,7 @@ from datetime import timedelta
 from strategy_risk_r1 import number, stamp
 from strategy_premium_r1 import quality, IST
 from strategy_dynamic_r1 import replay
-BUILD='R1-20261125-strategy16'
+BUILD='R1-20261125-strategy20'
 
 def select_contracts(rows, spot, side, expiry):
     if not number(spot) or spot<=0 or side not in ('CE','PE'): raise ValueError('invalid signal')
@@ -52,4 +52,4 @@ def evaluate(signal, contract, rows, *, fees, slippage, min_premium, minimum=5, 
     return dict(status='SCENARIO_COMPLETE',entry=buy,plan=plan,results=results,quality=q,scenario_only=True,quote_replay_eligible=False)
 
 def status():
-    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False,strategy_validated=False,mapping_pilot=True,archive_batch_integrated=False,settings_ui_integrated=False,live_dynamic_integration=False,historical_bid_ask='UNVERIFIED')
+    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False,strategy_validated=False,mapping_pilot=True,archive_batch_integrated=True,settings_ui_integrated=False,live_dynamic_integration=False,historical_bid_ask='UNVERIFIED')

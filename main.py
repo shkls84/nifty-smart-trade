@@ -3,7 +3,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Header, Request, FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from indicators import analyze
 from upstox import get_json
@@ -1080,3 +1080,18 @@ async def strategy_mapping_inventory_r1():
     from strategy_archive_r1 import archive
     from strategy_mapping_batch_r1 import inventory
     return inventory(archive.snapshot())
+
+@app.get('/api/strategy-bulk-r1')
+@app.post('/api/strategy-bulk-r1')
+async def strategy_bulk_r1(request: Request, fees:float=Query(...,ge=0,le=10000), slippage:float=Query(...,ge=0,le=1000), min_premium:float=Query(...,gt=0,le=10000), x_nst_bulk_token:str=Header(default="")):
+    import hmac
+    from strategy_bulk_r1 import run, Store, SAFE
+    from supabase_history import config
+    from strategy_archive_r1 import archive
+    secret=os.getenv('NST_BULK_TOKEN','')
+    if not secret or not hmac.compare_digest(x_nst_bulk_token,secret):
+        return dict(SAFE,status='AUTH_REQUIRED')
+    settings=config()
+    if not settings:return dict(SAFE,status='STORAGE_NOT_CONFIGURED')
+    try:return await run(archive.snapshot(),get_json,Store(settings),fees,slippage,min_premium,request.method=='POST')
+    except Exception as exc:return dict(SAFE,status='RETRY_REQUIRED',error_type=type(exc).__name__)
