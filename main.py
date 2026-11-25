@@ -1070,7 +1070,13 @@ async def strategy_mapping_r1():
     return status()
 
 @app.get('/api/strategy-mapping-batch-r1')
-async def strategy_mapping_batch_r1(expiry:date, fees:float=Query(...,ge=0,le=10000), slippage:float=Query(...,ge=0,le=1000), min_premium:float=Query(...,gt=0,le=10000), offset:int=Query(0,ge=0,le=10000), count:int=Query(1,ge=1,le=2)):
+async def strategy_mapping_batch_r1(expiry:date, fees:float=Query(...,ge=0,le=10000), slippage:float=Query(...,ge=0,le=1000), min_premium:float=Query(...,gt=0,le=10000), offset:int=Query(0,ge=0,le=10000), count:int=Query(1,ge=1,le=2), signal_date:date|None=None):
     from strategy_archive_r1 import archive
     from strategy_mapping_batch_r1 import batch
-    return await batch(archive.snapshot(),get_json,expiry,offset,count,fees,slippage,min_premium)
+    return await batch(archive.snapshot(),get_json,expiry,offset,count,fees,slippage,min_premium,signal_date)
+
+@app.get("/api/strategy-mapping-inventory-r1")
+async def strategy_mapping_inventory_r1():
+    from strategy_archive_r1 import archive
+    from strategy_mapping_batch_r1 import inventory
+    return inventory(archive.snapshot())

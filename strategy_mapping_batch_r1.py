@@ -4,16 +4,31 @@ from urllib.parse import quote
 from strategy_mapping_r1 import select_contracts, evaluate
 from strategy_risk_r1 import stamp
 from strategy_premium_r1 import IST
-BUILD='R1-20261125-strategy17'
+BUILD='R1-20261125-strategy18'
 
-async def batch(archive, fetch, expiry, offset, count, fees, slippage, min_premium):
+def inventory(archive):
+    from collections import Counter
+    events=archive.get('comparison_result',{}).get('historical_signal_events')
+    out=dict(build=BUILD,research_only=True,decision='NO_TRADE',archive_status=archive.get('status'),accepted_sessions=archive.get('accepted_sessions'),automatic_trading=False,strategy_validated=False)
+    if archive.get('status')!='COMPLETE': return dict(out,status='ARCHIVE_NOT_READY')
+    if events is None: return dict(out,status='SIGNAL_EVENTS_MISSING')
+    days=Counter(); rules=Counter()
+    for e in events:
+        days[str(stamp(e['timestamp']).astimezone(IST).date())]+=1
+        rules[e['rule']]+=1
+    return dict(out,status='READY' if events else 'NO_ARCHIVED_SIGNALS',total_signals=len(events),signal_dates=dict(sorted(days.items())),rules=dict(rules))
+
+async def batch(archive, fetch, expiry, offset, count, fees, slippage, min_premium, signal_date=None):
     out=dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False,strategy_validated=False,scenario_only=True,quote_replay_eligible=False,results=[])
     if archive.get('status')!='COMPLETE': return dict(out,status='ARCHIVE_NOT_READY')
     if expiry>=date.today(): return dict(out,status='EXPIRY_NOT_COMPLETED')
     events=archive.get('comparison_result',{}).get('historical_signal_events')
     if events is None: return dict(out,status='SIGNAL_EVENTS_MISSING')
-    # Explicit expiry-day pilot: no assumption about historical listing dates.
-    events=[e for e in events if stamp(e['timestamp']).astimezone(IST).date()==expiry]
+    day=signal_date or expiry
+    if day>expiry: return dict(out,status='SIGNAL_AFTER_EXPIRY')
+    archive_count=len(events)
+    events=[e for e in events if stamp(e['timestamp']).astimezone(IST).date()==day]
+    out.update(archive_signal_count=archive_count,signal_date=str(day),empty_reason=('NO_ARCHIVED_SIGNALS' if not archive_count else 'NO_SIGNALS_ON_DATE' if not events else 'OFFSET_EXHAUSTED' if offset>=len(events) else None))
     out.update(total_signals=len(events),offset=offset,next_offset=min(offset+count,len(events)),expiry=str(expiry))
     if not events[offset:offset+count]: return dict(out,status='NO_SIGNALS_IN_BATCH')
     try:
@@ -31,9 +46,9 @@ async def batch(archive, fetch, expiry, offset, count, fees, slippage, min_premi
             key=contract['instrument_key']; item=dict(signal=signal,moneyness=label,contract=key,strike=contract['strike_price'])
             try:
                 if key not in cache:
-                    r=await fetch(f'/v2/expired-instruments/historical-candle/{quote(key,safe="")}/1minute/{expiry}/{expiry}')
+                    r=await fetch(f'/v2/expired-instruments/historical-candle/{quote(key,safe="")}/1minute/{day}/{day}')
                     cache[key]=(r.get('data') or {}).get('candles') or []
                 item.update(evaluate(signal,contract,cache[key],fees=fees,slippage=slippage,min_premium=min_premium))
             except Exception as exc: item.update(status='SCENARIO_FAILED',error_type=type(exc).__name__)
             out['results'].append(item)
-    return dict(out,status='BATCH_RETURNED',scope='EXPIRY_DAY_ONLY',durable_premium_archive=False)
+    return dict(out,status='BATCH_RETURNED',scope='HISTORICAL_SIGNAL_DAY',historical_listing_verified=False,durable_premium_archive=False)
