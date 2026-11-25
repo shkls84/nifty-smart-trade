@@ -4,7 +4,7 @@ from urllib.parse import quote
 from strategy_mapping_r1 import select_contracts, evaluate
 from strategy_risk_r1 import stamp
 from strategy_premium_r1 import IST
-BUILD='R1-20261125-strategy18'
+BUILD='R1-20261125-strategy19'
 
 def inventory(archive):
     from collections import Counter
@@ -35,7 +35,10 @@ async def batch(archive, fetch, expiry, offset, count, fees, slippage, min_premi
         response=await fetch('/v2/expired-instruments/option/contract',{'instrument_key':'NSE_INDEX|Nifty 50','expiry_date':str(expiry)})
         contracts=response.get('data') or []
     except Exception as exc: return dict(out,status='CONTRACT_FETCH_FAILED',error_type=type(exc).__name__)
-    cache={}
+    from strategy_premium_archive_r1 import configured_archive
+    from strategy_premium_r1 import quality
+    remote=configured_archive()
+    cache={}; sources={}
     for event in events[offset:offset+count]:
         signal={**event,'expiry':str(expiry)}
         try: selected=select_contracts(contracts,event['spot'],event['side'],expiry)
@@ -46,9 +49,17 @@ async def batch(archive, fetch, expiry, offset, count, fees, slippage, min_premi
             key=contract['instrument_key']; item=dict(signal=signal,moneyness=label,contract=key,strike=contract['strike_price'])
             try:
                 if key not in cache:
-                    r=await fetch(f'/v2/expired-instruments/historical-candle/{quote(key,safe="")}/1minute/{day}/{day}')
-                    cache[key]=(r.get('data') or {}).get('candles') or []
+                    rows=await remote.load(key,day) if remote else None
+                    sources[key]='ARCHIVE_READBACK' if rows is not None else 'BROKER_ONLY'
+                    if rows is None:
+                        r=await fetch(f'/v2/expired-instruments/historical-candle/{quote(key,safe="")}/1minute/{day}/{day}')
+                        rows=(r.get('data') or {}).get('candles') or []
+                        if remote and quality(rows,day)[1]['full_session']:
+                            await remote.save(key,day,rows)
+                            sources[key]='BROKER_SAVED_READBACK'
+                    cache[key]=rows
+                item['premium_source']=sources[key]
                 item.update(evaluate(signal,contract,cache[key],fees=fees,slippage=slippage,min_premium=min_premium))
             except Exception as exc: item.update(status='SCENARIO_FAILED',error_type=type(exc).__name__)
             out['results'].append(item)
-    return dict(out,status='BATCH_RETURNED',scope='HISTORICAL_SIGNAL_DAY',historical_listing_verified=False,durable_premium_archive=False)
+    return dict(out,status='BATCH_RETURNED',scope='HISTORICAL_SIGNAL_DAY',historical_listing_verified=False,durable_premium_archive=bool(remote) and bool(sources) and all(v in ('ARCHIVE_READBACK','BROKER_SAVED_READBACK') for v in sources.values()),premium_archive_configured=bool(remote),premium_archive_verified_contracts=sum(v in ('ARCHIVE_READBACK','BROKER_SAVED_READBACK') for v in sources.values()))
