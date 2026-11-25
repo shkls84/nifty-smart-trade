@@ -100,6 +100,8 @@ class CandidateRefresh:
         self.last_observation = {
             'candidate_side': result.get('candidate_side') if result.get('candidate_side') in ('CE', 'PE') else None,
             'strike_present': result.get('strike') is not None,
+            'strike': result.get('strike'),
+            'trend_context': {k: (result.get('parameters') or {}).get(k) for k in ('trend_5m','trend_15m')},
             'expiry_present': raw_expiry is not None,
             'contract_key_present': isinstance(key, str) and bool(key.strip()),
             'subscription_connection': subscription.get('connection') if isinstance(subscription.get('connection'), str) else None,
