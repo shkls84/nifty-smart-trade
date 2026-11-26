@@ -1095,3 +1095,7 @@ async def strategy_bulk_r1(request: Request, fees:float=Query(...,ge=0,le=10000)
     if not settings:return dict(SAFE,status='STORAGE_NOT_CONFIGURED')
     try:return await run(archive.snapshot(),get_json,Store(settings),fees,slippage,min_premium,request.method=='POST')
     except Exception as exc:return dict(SAFE,status='RETRY_REQUIRED',error_type=type(exc).__name__)
+
+@app.get('/bulk-backtesting', response_class=HTMLResponse)
+async def bulk_backtesting_browser():
+    return HTMLResponse(Path(__file__).with_name('bulk_browser_r1.html').read_text(encoding='utf-8'), headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
