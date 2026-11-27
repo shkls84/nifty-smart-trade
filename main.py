@@ -1113,3 +1113,7 @@ async def strategy22_r1(job_id:str=Query(...,min_length=64,max_length=64),offset
     if not settings or not remote:return dict(SAFETY,status='ARCHIVE_NOT_CONFIGURED')
     try:return await audit_one(Store(settings),remote,get_json,job_id,offset)
     except Exception as exc:return dict(SAFETY,status='RETRY_REQUIRED',error_type=type(exc).__name__)
+
+@app.get('/strategy22-backtesting', response_class=HTMLResponse)
+async def strategy22_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy22_browser.html').read_text(encoding='utf-8'), headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
