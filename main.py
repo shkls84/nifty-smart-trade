@@ -1083,7 +1083,7 @@ async def strategy_mapping_inventory_r1():
 
 @app.get('/api/strategy-bulk-r1')
 @app.post('/api/strategy-bulk-r1')
-async def strategy_bulk_r1(request: Request, fees:float=Query(...,ge=0,le=10000), slippage:float=Query(...,ge=0,le=1000), min_premium:float=Query(...,gt=0,le=10000), x_nst_bulk_token:str=Header(default="")):
+async def strategy_bulk_r1(request: Request, fees:float=Query(...,ge=0,le=10000), slippage:float=Query(...,ge=0,le=1000), min_premium:float=Query(...,gt=0,le=10000), x_nst_bulk_token:str=Header(default=""), x_nst_dataset:str=Header(default="")):
     import hmac
     from strategy_bulk_r1 import run, Store, SAFE
     from supabase_history import config
@@ -1093,7 +1093,7 @@ async def strategy_bulk_r1(request: Request, fees:float=Query(...,ge=0,le=10000)
         return dict(SAFE,status='AUTH_REQUIRED')
     settings=config()
     if not settings:return dict(SAFE,status='STORAGE_NOT_CONFIGURED')
-    try:return await run(archive.snapshot(),get_json,Store(settings),fees,slippage,min_premium,request.method=='POST')
+    try:return await run(archive.snapshot(),get_json,Store(settings),fees,slippage,min_premium,request.method=='POST',x_nst_dataset)
     except Exception as exc:return dict(SAFE,status='RETRY_REQUIRED',error_type=type(exc).__name__)
 
 @app.get('/bulk-backtesting', response_class=HTMLResponse)
