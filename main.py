@@ -1224,3 +1224,27 @@ async def strategy27_risk(request: Request):
 @app.get('/strategy27-backtesting',response_class=HTMLResponse)
 async def strategy27_browser():
     return HTMLResponse(Path(__file__).with_name('strategy27_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none"+"'"})
+
+@app.get('/api/strategy28-version')
+async def strategy28_version():
+    from strategy28_r1 import BUILD
+    return {'build':BUILD,'expected_build':'R1-20261128-strategy28-holdout1'}
+
+@app.post('/api/strategy28-risk')
+async def strategy28_risk(request: Request):
+    import hmac, json
+    from strategy28_r1 import run, BUILD
+    secret=os.getenv('NST_BULK_TOKEN','')
+    if not secret or not hmac.compare_digest(secret,request.headers.get('x-nst-bulk-token','')):
+        return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>8_000_000:return JSONResponse({'status':'REPORT_TOO_LARGE'},status_code=413)
+        raw.extend(chunk)
+    try:return run(json.loads(raw))
+    except ValueError as exc:return JSONResponse({'status':str(exc) if str(exc).isupper() else 'INVALID_REPORT','build':BUILD},status_code=400)
+    except (KeyError,TypeError,IndexError,OverflowError,AttributeError):return JSONResponse({'status':'INVALID_REPORT','build':BUILD},status_code=400)
+
+@app.get('/strategy28-backtesting',response_class=HTMLResponse)
+async def strategy28_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy28_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none"+"'"})
