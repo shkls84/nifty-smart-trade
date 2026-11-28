@@ -1414,3 +1414,40 @@ async def strategy33_reconcile(request:Request):
 @app.get('/strategy33-backtesting',response_class=HTMLResponse)
 async def strategy33_browser():
     return HTMLResponse(Path(__file__).with_name('strategy33_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+@app.get('/api/strategy34-version')
+async def strategy34_version():
+    from strategy34_r1 import BUILD
+    return {'build':BUILD}
+
+@app.post('/api/strategy34-retry')
+async def strategy34_retry(request:Request):
+    from strategy34_r1 import run,digest
+    from strategy30_r1 import day_run
+    import json
+    if not _s31_auth(request.headers.get('x-nst-bulk-token','')):return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>8000000:return JSONResponse({'status':'REPORT_TOO_LARGE'},status_code=413)
+        raw.extend(chunk)
+    async def collect(d):
+        captures=[]
+        async def index(n,day):
+            p=await fetch_candles(n,day)
+            captures.append(dict(source='Upstox normalized index',day=str(day),interval=n,instrument=p.get('instrument_key'),candles=p['candles'],sha256=digest(p['candles'])))
+            return p
+        async def broker(path,params=None):
+            p=await get_json(path,params) if params is not None else await get_json(path)
+            if 'historical-candle' in path:
+                rows=(p.get('data') or {}).get('candles',[])
+                captures.append(dict(source='Upstox premium',path=path,candles=rows,sha256=digest(rows)))
+            return p
+        result=await day_run(d,index,broker)
+        return result,captures
+    try:
+        data=json.loads(raw);return await run(data['day'],data['original'],collect)
+    except (ValueError,KeyError,TypeError,AttributeError):return JSONResponse({'status':'INVALID_REPORT'},status_code=400)
+
+@app.get('/strategy34-backtesting',response_class=HTMLResponse)
+async def strategy34_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy34_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
