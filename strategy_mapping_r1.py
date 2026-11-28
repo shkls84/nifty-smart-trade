@@ -36,7 +36,11 @@ def evaluate(signal, contract, rows, *, fees, slippage, min_premium, minimum=5, 
     if len(prior)<15 or not future or future[0][0]!=entry: return {'status':'ENTRY_OR_WARMUP_MISSING'}
     if future[0][1][0]<min_premium: return {'status':'LOW_PREMIUM'}
     from strategy_dynamic_r1 import levels
-    plan=levels(prior,future[0][1][0]+slippage,minimum,maximum)
+    try:
+        plan=levels(prior,future[0][1][0]+slippage,minimum,maximum)
+    except ValueError as exc:
+        if str(exc)=='zero volatility':return {'status':'ZERO_VOLATILITY'}
+        raise
     # Existing replay uses contiguous bars; remove the intervening minute from its
     # level history by evaluating exits directly using the frozen pre-signal plan.
     qty=contract.get('lot_size')

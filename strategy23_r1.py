@@ -20,7 +20,7 @@ def features(prior):
     ds=[b-a for a,b in zip(xs[-15:-1],xs[-14:])]; up=sum(max(d,0) for d in ds); dn=sum(max(-d,0) for d in ds)
     rsi=100*up/(up+dn) if up+dn else 50
     mac=[ema(xs[:i],12)-ema(xs[:i],26) for i in range(len(xs)-8,len(xs)+1)]
-    atr=levels(prior,xs[-1])['atr'] if any(b[1][1]>b[1][2] for b in prior[-15:]) else 0
+    atr=sum(max(b[1][1]-b[1][2],abs(b[1][1]-a[1][3]),abs(b[1][2]-a[1][3])) for a,b in zip(prior[-15:-1],prior[-14:]))/14
     return dict(ema=ema(xs,9)>ema(xs,21),rsi=50<=rsi<=75,macd=mac[-1]>ema(mac,9),atr=.005<=atr/xs[-1]<=.08)
 
 def retest(bars,t):
