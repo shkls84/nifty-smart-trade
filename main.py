@@ -1201,3 +1201,26 @@ async def strategy26_browser():
 async def strategy26_version():
     from strategy26_r1 import BUILD
     return {"build": BUILD, "expected_build": "R1-20261128-strategy26-warmup1"}
+
+@app.get('/api/strategy27-version')
+async def strategy27_version():
+    from strategy27_r1 import BUILD
+    return {'build':BUILD,'expected_build':'R1-20261128-strategy27-risk1'}
+
+@app.post('/api/strategy27-risk')
+async def strategy27_risk(request: Request):
+    import hmac, json
+    from strategy27_r1 import run, BUILD
+    secret=os.getenv('NST_BULK_TOKEN','')
+    if not secret or not hmac.compare_digest(secret,request.headers.get('x-nst-bulk-token','')):
+        return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>8_000_000:return JSONResponse({'status':'REPORT_TOO_LARGE'},status_code=413)
+        raw.extend(chunk)
+    try:return run(json.loads(raw))
+    except (ValueError,KeyError,TypeError,IndexError,OverflowError):return JSONResponse({'status':'INVALID_REPORT','build':BUILD},status_code=400)
+
+@app.get('/strategy27-backtesting',response_class=HTMLResponse)
+async def strategy27_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy27_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none"+"'"})
