@@ -1287,12 +1287,16 @@ async def strategy30_browser():
 
 @app.get('/api/strategy31-version')
 async def strategy31_version():
-    return {'build':'R1-20261128-strategy31-bulk1'}
+    return {'build':'R1-20261128-strategy31-bulk2'}
 
 @app.get('/api/strategy31-day')
 async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
-    result=await strategy30_day(day,x_nst_bulk_token)
-    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk1',holdout_eligible=False)
+    import asyncio
+    try:
+        result=await asyncio.wait_for(strategy30_day(day,x_nst_bulk_token),timeout=75)
+    except asyncio.TimeoutError:
+        result={"status":"RETRY_REQUIRED","error_type":"COLLECTION_TIMEOUT","research_only":True,"automatic_trading":False}
+    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk2',holdout_eligible=False)
 
 @app.get('/strategy31-backtesting',response_class=HTMLResponse)
 async def strategy31_browser():
