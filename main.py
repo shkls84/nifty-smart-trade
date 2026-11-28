@@ -1266,3 +1266,21 @@ async def strategy29_day(day:date,x_nst_bulk_token:str=Header(default='')):
 @app.get('/strategy29-backtesting',response_class=HTMLResponse)
 async def strategy29_browser():
     return HTMLResponse(Path(__file__).with_name('strategy29_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+
+@app.get('/api/strategy30-version')
+async def strategy30_version():
+    from strategy30_r1 import BUILD
+    return {'build':BUILD,'expected_build':'R1-20261128-strategy30-active1'}
+
+@app.get('/api/strategy30-day')
+async def strategy30_day(day:date,x_nst_bulk_token:str=Header(default='')):
+    import hmac
+    from strategy30_r1 import day_run,SAFE
+    secret=os.getenv('NST_BULK_TOKEN','')
+    if not secret or not hmac.compare_digest(secret,x_nst_bulk_token):return dict(SAFE,status='AUTH_REQUIRED')
+    try:return await day_run(day,fetch_candles,get_json)
+    except Exception as exc:return dict(SAFE,status='RETRY_REQUIRED',error_type=type(exc).__name__)
+
+@app.get('/strategy30-backtesting',response_class=HTMLResponse)
+async def strategy30_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy30_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
