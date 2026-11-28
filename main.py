@@ -1389,3 +1389,28 @@ async def strategy32_audit(request:Request):
 @app.get('/strategy32-backtesting',response_class=HTMLResponse)
 async def strategy32_browser():
     return HTMLResponse(Path(__file__).with_name('strategy32_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+@app.get('/api/strategy33-version')
+async def strategy33_version():
+    from strategy33_r1 import BUILD
+    return {'build':BUILD}
+
+@app.post('/api/strategy33-reconcile')
+async def strategy33_reconcile(request:Request):
+    import json
+    from strategy33_r1 import run
+    token=request.headers.get('x-nst-bulk-token','')
+    if not _s31_auth(token):return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>8000000:return JSONResponse({'status':'REPORT_TOO_LARGE'},status_code=413)
+        raw.extend(chunk)
+    try:
+        data=json.loads(raw)
+        if len(data['days'])!=1:return JSONResponse({'status':'ONE_DAY_REQUIRED'},status_code=400)
+        return await run(data,lambda d:strategy30_day(d,token))
+    except (ValueError,KeyError,TypeError,IndexError,AttributeError,OverflowError):return JSONResponse({'status':'INVALID_REPORT'},status_code=400)
+
+@app.get('/strategy33-backtesting',response_class=HTMLResponse)
+async def strategy33_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy33_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
