@@ -1368,3 +1368,24 @@ async def strategy31_job_resume(key:str,x_nst_bulk_token:str=Header(default=''))
     if not job: return JSONResponse({'status':'JOB_NOT_FOUND_RESTART_REQUIRED'},status_code=404)
     if job['state']=='RETRY_REQUIRED' and not any(j['state']=='RUNNING' for j in _s31_jobs.values()): _s31_launch(job,x_nst_bulk_token)
     return {'state':job['state'],'job_id':key}
+
+@app.get('/api/strategy32-version')
+async def strategy32_version():
+    from strategy32_r1 import BUILD
+    return {'build':BUILD}
+
+@app.post('/api/strategy32-audit')
+async def strategy32_audit(request:Request):
+    import json
+    from strategy32_r1 import run
+    if not _s31_auth(request.headers.get('x-nst-bulk-token','')):return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>8000000:return JSONResponse({'status':'REPORT_TOO_LARGE'},status_code=413)
+        raw.extend(chunk)
+    try:return run(json.loads(raw))
+    except (ValueError,KeyError,TypeError,IndexError,AttributeError,OverflowError):return JSONResponse({'status':'INVALID_REPORT'},status_code=400)
+
+@app.get('/strategy32-backtesting',response_class=HTMLResponse)
+async def strategy32_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy32_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
