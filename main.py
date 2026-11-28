@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 from fastapi import Header, Request, FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from indicators import analyze
 from upstox import get_json
 from live_quotes import router as live_router
@@ -1287,7 +1287,7 @@ async def strategy30_browser():
 
 @app.get('/api/strategy31-version')
 async def strategy31_version():
-    return {'build':'R1-20261128-strategy31-bulk3'}
+    return {'build':'R1-20261128-strategy31-bulk4'}
 
 @app.get('/api/strategy31-day')
 async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
@@ -1296,7 +1296,7 @@ async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
         result=await asyncio.wait_for(strategy30_day(day,x_nst_bulk_token),timeout=75)
     except asyncio.TimeoutError:
         result={"status":"RETRY_REQUIRED","error_type":"COLLECTION_TIMEOUT","research_only":True,"automatic_trading":False}
-    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk3',holdout_eligible=False)
+    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk4',holdout_eligible=False)
 
 @app.get('/strategy31-backtesting',response_class=HTMLResponse)
 async def strategy31_browser():
@@ -1309,7 +1309,7 @@ import uuid as _s31_uuid
 from datetime import timedelta as _s31_delta
 _s31_jobs = {}
 _s31_tasks = set()
-_s31_build = 'R1-20261128-strategy31-bulk3'
+_s31_build = 'R1-20261128-strategy31-bulk4'
 
 def _s31_auth(token):
     import hmac
@@ -1346,7 +1346,9 @@ def _s31_launch(job,token):
 async def strategy31_job(start:date,end:date,x_nst_bulk_token:str=Header(default='')):
     if not _s31_auth(x_nst_bulk_token): return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
     if start<date(2026,11,24) or not 0<=(end-start).days<=13: return JSONResponse({'status':'INVALID_RANGE'},status_code=400)
-    if any(j['state']=='RUNNING' for j in _s31_jobs.values()): return JSONResponse({'status':'JOB_ALREADY_RUNNING'},status_code=409)
+    for existing in _s31_jobs.values():
+        if existing['state']=='RUNNING':
+            return {'status':'JOB_ALREADY_RUNNING','job_id':existing['job_id'],'build':_s31_build}
     while len(_s31_jobs)>=20: _s31_jobs.pop(next(iter(_s31_jobs)))
     key=_s31_uuid.uuid4().hex
     job=dict(job_id=key,build=_s31_build,state='RUNNING',complete=False,research_only=True,automatic_trading=False,decision='NO_TRADE',holdout_eligible=False,current_day=None,days=[],requested_days=[(start+_s31_delta(days=i)).isoformat() for i in range((end-start).days+1)])
