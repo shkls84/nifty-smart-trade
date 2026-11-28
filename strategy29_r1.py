@@ -9,7 +9,7 @@ from strategy_premium_r1 import quality
 from strategy_risk_r1 import stamp
 from nse_calendar_2026 import session_status
 from supabase_history import digest
-BUILD='R1-20261128-strategy29-collect1'
+BUILD='R1-20261128-strategy29-collect2'
 SAFE=dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
 async def day_run(day,fetch_candles,fetch):
     if day<=date(2026,11,23) or day>=datetime.now(IST).date(): return dict(SAFE,status='DATE_BLOCKED')
@@ -29,7 +29,11 @@ async def day_run(day,fetch_candles,fetch):
     if not events:return dict(SAFE,status='DAY_COMPLETE',day=str(day),records=[])
     expiries=await fetch('/v2/expired-instruments/expiries',{'instrument_key':KEY})
     choices=sorted(date.fromisoformat(x) for x in expiries.get('data',[]) if date.fromisoformat(x)>=day and date.fromisoformat(x)<datetime.now(IST).date())
-    if not choices:return dict(SAFE,status='EXPIRED_CONTRACT_NOT_AVAILABLE')
+    if not choices:
+        active=await fetch('/v2/option/contract',{'instrument_key':KEY})
+        upcoming=sorted({str(r.get('expiry')) for r in (active.get('data') or []) if isinstance(r,dict) and isinstance(r.get('expiry'),str) and r['expiry']>=str(day)})
+        return dict(SAFE,status='WAIT_FOR_CONTRACT_EXPIRY' if upcoming else 'EXPIRY_DISCOVERY_BLOCKED',day=str(day),active_expiries=upcoming,expired_expiry_count=len(expiries.get('data') or []),historical_listing_verified=False)
+
     expiry=choices[0]; contracts=(await fetch('/v2/expired-instruments/option/contract',{'instrument_key':KEY,'expiry_date':str(expiry)})).get('data',[])
     bars,q=quality([[r[k] for k in ('timestamp','open','high','low','close')] for r in captured[day,1]],day)
     if not q['full_session']:return dict(SAFE,status='INDEX_QUALITY_BLOCKED')

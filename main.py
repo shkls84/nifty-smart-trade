@@ -1252,7 +1252,7 @@ async def strategy28_browser():
 @app.get('/api/strategy29-version')
 async def strategy29_version():
     from strategy29_r1 import BUILD
-    return {'build':BUILD,'expected_build':'R1-20261128-strategy29-collect1'}
+    return {'build':BUILD,'expected_build':'R1-20261128-strategy29-collect2'}
 
 @app.get('/api/strategy29-day')
 async def strategy29_day(day:date,x_nst_bulk_token:str=Header(default='')):
