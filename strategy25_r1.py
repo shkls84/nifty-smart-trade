@@ -9,7 +9,7 @@ from strategy_risk_r1 import stamp
 from strategy_mapping_r1 import evaluate
 from strategy_bulk_r1 import SAFE, opportunities
 from supabase_history import digest
-BUILD='R1-20261128-strategy25-fix3'
+BUILD='R1-20261128-strategy25-fix4'
 SAFETY={**SAFE,'build':BUILD}
 KEY='NSE_INDEX|Nifty 50'
 EXPECTED_DATASET='4933ca8ee284006256f2e8736b8b85f474d919daad7e2e9434cce1844bd9ee69'
@@ -69,25 +69,39 @@ def experiment(signal,contract,rows,index_bars,settings):
     return out,ctx
 
 async def audit_one(store,remote,index_archive,fetch,job_id,offset):
-    state=await store.load(job_id)
-    if not state or 'events' not in state:return dict(SAFETY,status='FROZEN_JOB_REQUIRED')
-    records=state['records']; groups,error=frozen_records(state)
-    if error:return dict(SAFETY,**error)
-    if offset>=len(records):return dict(SAFETY,status='OFFSET_EXHAUSTED')
-    record=records[offset]; event=record['event']; day=stamp(event['timestamp']).astimezone(IST).date()
-    days=sorted({stamp(g['timestamp']).astimezone(IST).date() for g in groups}); cutoff=days[max(1,int(len(days)*.7))] if len(days)>1 else None
-    archive=await index_archive.load(KEY,day)
-    if not archive:return dict(SAFETY,status='INDEX_ARCHIVE_MISSING')
-    bars,q=quality(archive['1'],day)
-    if not q['full_session']:return dict(SAFETY,status='INDEX_QUALITY_BLOCKED')
-    response=await fetch('/v2/expired-instruments/option/contract',{'instrument_key':KEY,'expiry_date':record['expiry']}); contracts=response.get('data') or []; results=[]
-    for item in record['results']:
-        key=item.get('contract')
-        if not key:continue
-        matches=[c for c in contracts if c.get('instrument_key')==key]
-        if len(matches)!=1:return dict(SAFETY,status='CONTRACT_UNVERIFIED')
-        rows=await remote.load(key,day)
-        if rows is None:return dict(SAFETY,status='PREMIUM_ARCHIVE_MISSING')
-        variants,ctx=experiment({**event,'expiry':record['expiry']},matches[0],rows,bars,state['settings'])
-        results.append(dict(moneyness=item['moneyness'],contract=key,variants=variants))
-    return dict(SAFETY,status='RESEARCH_BATCH',offset=offset,next_offset=offset+1,processed=len(records),dataset_hash=digest(state['events']),event=event,results=results,index_context=index_context(bars,stamp(event['timestamp']).astimezone(IST),event['side']),split='later' if cutoff and day>=cutoff else 'earlier',split_cutoff=str(cutoff),historical_listing_verified=False,lot_size_source='broker metadata, independently unverified')
+    stage='initialization'
+    try:
+        stage='load_frozen_job'
+        state=await store.load(job_id)
+        if not state or 'events' not in state:return dict(SAFETY,status='FROZEN_JOB_REQUIRED')
+        stage='verify_manifest'
+        records=state['records']; groups,error=frozen_records(state)
+        if error:return dict(SAFETY,**error)
+        if offset>=len(records):return dict(SAFETY,status='OFFSET_EXHAUSTED')
+        stage='event_timestamp'
+        record=records[offset]; event=record['event']; day=stamp(event['timestamp']).astimezone(IST).date()
+        stage='split_dates'
+        days=sorted({stamp(g['timestamp']).astimezone(IST).date() for g in groups}); cutoff=days[max(1,int(len(days)*.7))] if len(days)>1 else None
+        stage='load_index_archive'
+        archive=await index_archive.load(KEY,day)
+        if not archive:return dict(SAFETY,status='INDEX_ARCHIVE_MISSING')
+        stage='index_quality'
+        bars,q=quality(archive['1'],day)
+        if not q['full_session']:return dict(SAFETY,status='INDEX_QUALITY_BLOCKED')
+        stage='fetch_contracts'
+        response=await fetch('/v2/expired-instruments/option/contract',{'instrument_key':KEY,'expiry_date':record['expiry']}); contracts=response.get('data') or []; results=[]
+        for item in record['results']:
+            key=item.get('contract')
+            if not key:continue
+            matches=[c for c in contracts if c.get('instrument_key')==key]
+            if len(matches)!=1:return dict(SAFETY,status='CONTRACT_UNVERIFIED')
+            stage='load_premium_archive'
+            rows=await remote.load(key,day)
+            if rows is None:return dict(SAFETY,status='PREMIUM_ARCHIVE_MISSING')
+            stage='evaluate_variants'
+            variants,ctx=experiment({**event,'expiry':record['expiry']},matches[0],rows,bars,state['settings'])
+            results.append(dict(moneyness=item['moneyness'],contract=key,variants=variants))
+        stage='assemble_result'
+        return dict(SAFETY,status='RESEARCH_BATCH',offset=offset,next_offset=offset+1,processed=len(records),dataset_hash=digest(state['events']),event=event,results=results,index_context=index_context(bars,stamp(event['timestamp']).astimezone(IST),event['side']),split='later' if cutoff and day>=cutoff else 'earlier',split_cutoff=str(cutoff),historical_listing_verified=False,lot_size_source='broker metadata, independently unverified')
+    except Exception as exc:
+        return dict(SAFETY,status='RETRY_REQUIRED',stage=stage,error_type=type(exc).__name__,offset=offset)

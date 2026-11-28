@@ -1175,4 +1175,4 @@ async def strategy25_browser():
 @app.get("/api/strategy25-version")
 async def strategy25_version():
     from strategy25_r1 import BUILD
-    return {"build": BUILD, "expected_build": "R1-20261128-strategy25-fix3"}
+    return {"build": BUILD, "expected_build": "R1-20261128-strategy25-fix4"}
