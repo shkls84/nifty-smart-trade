@@ -6,7 +6,7 @@ from strategy_mapping_r1 import evaluate
 from strategy_dynamic_r1 import levels
 from strategy_bulk_r1 import SAFE
 from supabase_history import digest
-BUILD='R1-20261128-strategy23'
+BUILD='R1-20261128-strategy23-fresh1'
 SAFETY={**SAFE,'build':BUILD}
 
 def ema(xs,n):
