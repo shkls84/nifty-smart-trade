@@ -9,7 +9,7 @@ from strategy_risk_r1 import stamp
 from strategy_mapping_r1 import evaluate
 from strategy_bulk_r1 import SAFE, opportunities
 from supabase_history import digest
-BUILD='R1-20261128-strategy25-pilot1'
+BUILD='R1-20261128-strategy25-fix2'
 SAFETY={**SAFE,'build':BUILD}
 KEY='NSE_INDEX|Nifty 50'
 EXPECTED_DATASET='4933ca8ee284006256f2e8736b8b85f474d919daad7e2e9434cce1844bd9ee69'

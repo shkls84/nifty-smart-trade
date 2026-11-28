@@ -1171,3 +1171,8 @@ async def strategy25_r1(job_id:str=Query(...,min_length=64,max_length=64),offset
 @app.get('/strategy25-backtesting', response_class=HTMLResponse)
 async def strategy25_browser():
     return HTMLResponse(Path(__file__).with_name('strategy25_browser.html').read_text(encoding='utf-8'), headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+@app.get("/api/strategy25-version")
+async def strategy25_version():
+    from strategy25_r1 import BUILD
+    return {"build": BUILD, "expected_build": "R1-20261128-strategy25-fix2"}
