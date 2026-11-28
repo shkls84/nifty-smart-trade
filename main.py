@@ -1287,7 +1287,7 @@ async def strategy30_browser():
 
 @app.get('/api/strategy31-version')
 async def strategy31_version():
-    return {'build':'R1-20261128-strategy31-bulk2'}
+    return {'build':'R1-20261128-strategy31-bulk3'}
 
 @app.get('/api/strategy31-day')
 async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
@@ -1296,8 +1296,73 @@ async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
         result=await asyncio.wait_for(strategy30_day(day,x_nst_bulk_token),timeout=75)
     except asyncio.TimeoutError:
         result={"status":"RETRY_REQUIRED","error_type":"COLLECTION_TIMEOUT","research_only":True,"automatic_trading":False}
-    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk2',holdout_eligible=False)
+    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk3',holdout_eligible=False)
 
 @app.get('/strategy31-backtesting',response_class=HTMLResponse)
 async def strategy31_browser():
     return HTMLResponse(Path(__file__).with_name('strategy31_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+
+# Research-only, process-local job registry; restart requires a new job.
+import asyncio as _s31_asyncio
+import uuid as _s31_uuid
+from datetime import timedelta as _s31_delta
+_s31_jobs = {}
+_s31_tasks = set()
+_s31_build = 'R1-20261128-strategy31-bulk3'
+
+def _s31_auth(token):
+    import hmac
+    secret = os.getenv('NST_BULK_TOKEN','')
+    return bool(secret and hmac.compare_digest(secret,token))
+
+async def _s31_worker(job, token):
+    try:
+        for day in job['requested_days']:
+            if any(r['requested_day']==day and r['status'] in ('DAY_COMPLETE','CALENDAR_EXCLUDED') for r in job['days']): continue
+            job['current_day']=day
+            for attempt in range(1,3):
+                job['attempt']=attempt
+                try:
+                    result=await _s31_asyncio.wait_for(strategy31_day(date.fromisoformat(day),token),timeout=80)
+                    if not isinstance(result,dict) or not result.get('status'): raise ValueError('invalid result')
+                except Exception as exc:
+                    result={'status':'RETRY_REQUIRED','error_type':type(exc).__name__}
+                if result['status']!='RETRY_REQUIRED': break
+            job['days']=[r for r in job['days'] if r['requested_day']!=day]+[dict(result,requested_day=day,attempts=attempt)]
+            job['days'].sort(key=lambda r:r['requested_day'])
+        job['complete']=len(job['days'])==len(job['requested_days']) and all(r['status'] in ('DAY_COMPLETE','CALENDAR_EXCLUDED') for r in job['days'])
+        job['state']='COMPLETE' if job['complete'] else 'RETRY_REQUIRED'
+    finally:
+        job['current_day']=None
+        if job['state']=='RUNNING': job['state']='RETRY_REQUIRED'
+
+def _s31_launch(job,token):
+    job['state']='RUNNING'
+    task=_s31_asyncio.create_task(_s31_worker(job,token))
+    _s31_tasks.add(task);task.add_done_callback(_s31_tasks.discard)
+
+@app.post('/api/strategy31-job')
+async def strategy31_job(start:date,end:date,x_nst_bulk_token:str=Header(default='')):
+    if not _s31_auth(x_nst_bulk_token): return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    if start<date(2026,11,24) or not 0<=(end-start).days<=13: return JSONResponse({'status':'INVALID_RANGE'},status_code=400)
+    if any(j['state']=='RUNNING' for j in _s31_jobs.values()): return JSONResponse({'status':'JOB_ALREADY_RUNNING'},status_code=409)
+    while len(_s31_jobs)>=20: _s31_jobs.pop(next(iter(_s31_jobs)))
+    key=_s31_uuid.uuid4().hex
+    job=dict(job_id=key,build=_s31_build,state='RUNNING',complete=False,research_only=True,automatic_trading=False,decision='NO_TRADE',holdout_eligible=False,current_day=None,days=[],requested_days=[(start+_s31_delta(days=i)).isoformat() for i in range((end-start).days+1)])
+    _s31_jobs[key]=job;_s31_launch(job,x_nst_bulk_token)
+    return {'job_id':key,'build':_s31_build}
+
+@app.get('/api/strategy31-job/{key}')
+async def strategy31_job_status(key:str,x_nst_bulk_token:str=Header(default='')):
+    if not _s31_auth(x_nst_bulk_token): return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    if key not in _s31_jobs: return JSONResponse({'status':'JOB_NOT_FOUND_RESTART_REQUIRED'},status_code=404)
+    return JSONResponse(_s31_jobs[key],headers={'Cache-Control':'no-store'})
+
+@app.post('/api/strategy31-job/{key}/resume')
+async def strategy31_job_resume(key:str,x_nst_bulk_token:str=Header(default='')):
+    if not _s31_auth(x_nst_bulk_token): return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    job=_s31_jobs.get(key)
+    if not job: return JSONResponse({'status':'JOB_NOT_FOUND_RESTART_REQUIRED'},status_code=404)
+    if job['state']=='RETRY_REQUIRED' and not any(j['state']=='RUNNING' for j in _s31_jobs.values()): _s31_launch(job,x_nst_bulk_token)
+    return {'state':job['state'],'job_id':key}
