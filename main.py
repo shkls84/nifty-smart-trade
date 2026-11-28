@@ -1152,3 +1152,22 @@ async def strategy24_r1(job_id:str=Query(...,min_length=64,max_length=64),offset
 @app.get('/strategy24-backtesting', response_class=HTMLResponse)
 async def strategy24_browser():
     return HTMLResponse(Path(__file__).with_name('strategy24_browser.html').read_text(encoding='utf-8'), headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+@app.get('/api/strategy25-r1')
+async def strategy25_r1(job_id:str=Query(...,min_length=64,max_length=64),offset:int=Query(0,ge=0,le=10000),x_nst_bulk_token:str=Header(default='')):
+    import hmac
+    from strategy25_r1 import audit_one, SAFETY
+    from strategy_bulk_r1 import Store
+    from strategy_durable_r1 import RemoteArchive
+    from strategy_premium_archive_r1 import configured_archive
+    from supabase_history import config
+    secret=os.getenv('NST_BULK_TOKEN','')
+    if not secret or not hmac.compare_digest(secret,x_nst_bulk_token):return dict(SAFETY,status='AUTH_REQUIRED')
+    settings=config();remote=configured_archive()
+    if not settings or not remote:return dict(SAFETY,status='ARCHIVE_NOT_CONFIGURED')
+    try:return await audit_one(Store(settings),remote,RemoteArchive(settings),get_json,job_id,offset)
+    except Exception as exc:return dict(SAFETY,status='RETRY_REQUIRED',error_type=type(exc).__name__)
+
+@app.get('/strategy25-backtesting', response_class=HTMLResponse)
+async def strategy25_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy25_browser.html').read_text(encoding='utf-8'), headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
