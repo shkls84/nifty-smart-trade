@@ -1451,3 +1451,24 @@ async def strategy34_retry(request:Request):
 @app.get('/strategy34-backtesting',response_class=HTMLResponse)
 async def strategy34_browser():
     return HTMLResponse(Path(__file__).with_name('strategy34_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+@app.get('/api/strategy35-version')
+async def strategy35_version():
+    from strategy35_r1 import BUILD
+    return {'build':BUILD}
+
+@app.post('/api/strategy35-audit')
+async def strategy35_audit(request:Request):
+    import json
+    from strategy35_r1 import run
+    if not _s31_auth(request.headers.get('x-nst-bulk-token','')):return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>8000000:return JSONResponse({'status':'REPORT_TOO_LARGE'},status_code=413)
+        raw.extend(chunk)
+    try:return run(json.loads(raw))
+    except (ValueError,KeyError,TypeError,AttributeError,OverflowError):return JSONResponse({'status':'INVALID_REPORT'},status_code=400)
+
+@app.get('/strategy35-backtesting',response_class=HTMLResponse)
+async def strategy35_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy35_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
