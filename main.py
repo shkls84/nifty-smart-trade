@@ -1284,3 +1284,16 @@ async def strategy30_day(day:date,x_nst_bulk_token:str=Header(default='')):
 @app.get('/strategy30-backtesting',response_class=HTMLResponse)
 async def strategy30_browser():
     return HTMLResponse(Path(__file__).with_name('strategy30_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+
+@app.get('/api/strategy31-version')
+async def strategy31_version():
+    return {'build':'R1-20261128-strategy31-bulk1'}
+
+@app.get('/api/strategy31-day')
+async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
+    result=await strategy30_day(day,x_nst_bulk_token)
+    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk1',holdout_eligible=False)
+
+@app.get('/strategy31-backtesting',response_class=HTMLResponse)
+async def strategy31_browser():
+    return HTMLResponse(Path(__file__).with_name('strategy31_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
