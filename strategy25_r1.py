@@ -1,5 +1,7 @@
 """Fixed-rule index/premium research on previously observed events, not independent validation."""
 from datetime import timedelta
+import hashlib
+import json
 from strategy24_r1 import confirmation, aligned
 from strategy23_r1 import ema
 from strategy_premium_r1 import quality, IST
@@ -10,6 +12,20 @@ from supabase_history import digest
 BUILD='R1-20261128-strategy25-pilot1'
 SAFETY={**SAFE,'build':BUILD}
 KEY='NSE_INDEX|Nifty 50'
+EXPECTED_DATASET='4933ca8ee284006256f2e8736b8b85f474d919daad7e2e9434cce1844bd9ee69'
+EXPECTED_RECORDS='b911254562d5c4c030b7ce7a62de30fc0d710bbe6277a37ea760efd5ac49de69'
+EXPECTED_COUNT=181
+
+def frozen_records(state):
+    records=state.get('records',[])
+    detail=dict(expected_count=EXPECTED_COUNT,record_count=len(records))
+    if digest(state['events'])!=EXPECTED_DATASET:return None,dict(detail,status='FROZEN_DATASET_CHANGED')
+    if len(records)!=EXPECTED_COUNT:return None,dict(detail,status='FROZEN_RECORD_COUNT_MISMATCH')
+    groups=[r['event'] for r in records]
+    fingerprint=hashlib.sha256(json.dumps(groups,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    if fingerprint!=EXPECTED_RECORDS:return None,dict(detail,status='FROZEN_EVENT_MANIFEST_MISMATCH')
+    return groups,None
+
 
 def aggregate(bars,t,n):
     groups={}
@@ -47,8 +63,8 @@ def experiment(signal,contract,rows,index_bars,settings):
 async def audit_one(store,remote,index_archive,fetch,job_id,offset):
     state=await store.load(job_id)
     if not state or 'events' not in state:return dict(SAFETY,status='FROZEN_JOB_REQUIRED')
-    records=state['records']; groups=opportunities(state['events'])
-    if len(records)!=len(groups) or any(r['event']!=g for r,g in zip(records,groups)):return dict(SAFETY,status='FROZEN_JOB_INCOMPLETE')
+    records=state['records']; groups,error=frozen_records(state)
+    if error:return dict(SAFETY,**error)
     if offset>=len(records):return dict(SAFETY,status='OFFSET_EXHAUSTED')
     record=records[offset]; event=record['event']; day=stamp(event['timestamp']).astimezone(IST).date()
     days=sorted({stamp(g['timestamp']).astimezone(IST).date() for g in groups}); cutoff=days[max(1,int(len(days)*.7))] if len(days)>1 else None
