@@ -9,7 +9,7 @@ from strategy_risk_r1 import stamp
 from strategy_mapping_r1 import evaluate
 from strategy_bulk_r1 import SAFE, opportunities
 from supabase_history import digest
-BUILD='R1-20261128-strategy25-fix4'
+BUILD='R1-20261128-strategy25-fix5'
 SAFETY={**SAFE,'build':BUILD}
 KEY='NSE_INDEX|Nifty 50'
 EXPECTED_DATASET='4933ca8ee284006256f2e8736b8b85f474d919daad7e2e9434cce1844bd9ee69'
@@ -68,6 +68,20 @@ def experiment(signal,contract,rows,index_bars,settings):
         out[name]=evaluate({**signal,'timestamp':ts.isoformat()},contract,rows,**{**settings,'trailing':name.endswith('trailing')}) if ok else {'status':c['status'] if c['status']!='OK' else 'FILTER_NOT_MET'}
     return out,ctx
 
+def index_rows(archive):
+    if not isinstance(archive,dict) or not isinstance(archive.get('1'),list):
+        return None
+    rows=[]
+    for row in archive['1']:
+        if isinstance(row,dict):
+            fields=('timestamp','open','high','low','close')
+            if not all(k in row for k in fields): return None
+            rows.append([row[k] for k in fields])
+        elif isinstance(row,(list,tuple)) and len(row)>=5:
+            rows.append(row)
+        else: return None
+    return rows
+
 async def audit_one(store,remote,index_archive,fetch,job_id,offset):
     stage='initialization'
     try:
@@ -86,8 +100,10 @@ async def audit_one(store,remote,index_archive,fetch,job_id,offset):
         archive=await index_archive.load(KEY,day)
         if not archive:return dict(SAFETY,status='INDEX_ARCHIVE_MISSING')
         stage='index_quality'
-        bars,q=quality(archive['1'],day)
-        if not q['full_session']:return dict(SAFETY,status='INDEX_QUALITY_BLOCKED')
+        rows=index_rows(archive)
+        if rows is None:return dict(SAFETY,status='INDEX_ARCHIVE_SCHEMA_BLOCKED',stage=stage,offset=offset)
+        bars,q=quality(rows,day)
+        if not q['full_session']:return dict(SAFETY,status='INDEX_QUALITY_BLOCKED',stage=stage,offset=offset,quality=q)
         stage='fetch_contracts'
         response=await fetch('/v2/expired-instruments/option/contract',{'instrument_key':KEY,'expiry_date':record['expiry']}); contracts=response.get('data') or []; results=[]
         for item in record['results']:
