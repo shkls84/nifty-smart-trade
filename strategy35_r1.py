@@ -1,8 +1,17 @@
 import hashlib,json,math
 from datetime import datetime,date,time,timedelta,timezone
-BUILD='R1-20261128-strategy35-integrity1'
+BUILD='R1-20261129-integrity2'
 IST=timezone(timedelta(hours=5,minutes=30))
 def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+def verify_capture(c):
+    rows=c['candles']
+    if digest(rows)==c['sha256']:return 'exact'
+    # Legacy browser JSON export removes integral float notation from OHLC.
+    def price(v):
+        if type(v) not in (int,float):raise ValueError('invalid price type')
+        return float(v)
+    restored=[([price(v) if 1<=i<=4 else v for i,v in enumerate(r)] if isinstance(r,list) else {k:price(v) if k in ('open','high','low','close') else v for k,v in r.items()}) for r in rows]
+    return 'legacy_ohlc_float' if digest(restored)==c['sha256'] else 'mismatch'
 def run(data):
     if not data.get('complete'):raise ValueError('incomplete')
     reports=[]; groups={}; coverage=[]
@@ -17,7 +26,7 @@ def run(data):
                 if t not in expected:outside+=1;continue
                 if t in seen:duplicate+=1;continue
                 seen[t]=(o,h,l,cl,v)
-            hash_ok=digest(rows)==c['sha256']; missing=len(expected-set(seen)); r=dict(day=d,interval=n,source=c['source'],instrument=c.get('instrument',c.get('path')),period='training_or_warmup' if d<='2026-11-23' else 'holdout_period',rows=len(rows),valid=len(seen),missing=missing,duplicate=duplicate,outside=outside,invalid=invalid,hash_ok=hash_ok,strict_pass=hash_ok and not any((missing,duplicate,outside,invalid)));reports.append(r)
+            hash_mode=verify_capture(c); hash_ok=hash_mode!='mismatch'; missing=len(expected-set(seen)); r=dict(day=d,interval=n,source=c['source'],instrument=c.get('instrument',c.get('path')),period='training_or_warmup' if d<='2026-11-23' else 'holdout_period',rows=len(rows),valid=len(seen),missing=missing,duplicate=duplicate,outside=outside,invalid=invalid,hash_ok=hash_ok,hash_mode=hash_mode,strict_pass=hash_ok and not any((missing,duplicate,outside,invalid)));reports.append(r)
             if not premium:groups[(d,c.get('instrument'),n)]=seen
     aggregation=[]
     for (d,key,n),target in groups.items():
@@ -29,4 +38,8 @@ def run(data):
             agg=(chunk[0][0],max(x[1] for x in chunk),min(x[2] for x in chunk),chunk[-1][3],sum(x[4] for x in chunk));compared+=1
             if any(abs(a-b)>1e-6 for a,b in zip(agg,row)):mismatch+=1
         aggregation.append(dict(day=d,interval=n,compared=compared,mismatch=mismatch,unavailable=unavailable))
-    return dict(build=BUILD,research_only=True,automatic_trading=False,holdout_eligible=False,decision='NO_TRADE',independent_source_verified=False,coverage=coverage,captures=reports,aggregation=aggregation,blockers=['INDEPENDENT_SOURCE_NOT_VERIFIED','HISTORICAL_LISTING_NOT_VERIFIED','INSUFFICIENT_SAMPLE','RAW_COVERAGE_INCOMPLETE'])
+    blockers=['INDEPENDENT_SOURCE_NOT_VERIFIED','HISTORICAL_LISTING_NOT_VERIFIED','INSUFFICIENT_SAMPLE','RAW_COVERAGE_INCOMPLETE']
+    if not reports or any(not r['hash_ok'] for r in reports):blockers.append('CAPTURE_HASH_MISMATCH_OR_MISSING')
+    if any(not r['strict_pass'] for r in reports):blockers.append('CANDLE_QUALITY_NOT_CLEARED')
+    if not aggregation or any(r['mismatch'] or r['unavailable'] for r in aggregation):blockers.append('AGGREGATION_NOT_CLEARED')
+    return dict(build=BUILD,research_only=True,automatic_trading=False,holdout_eligible=False,decision='NO_TRADE',independent_source_verified=False,coverage=coverage,captures=reports,aggregation=aggregation,blockers=blockers)
