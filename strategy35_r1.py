@@ -1,6 +1,6 @@
 import hashlib,json,math
 from datetime import datetime,date,time,timedelta,timezone
-BUILD='R1-20261129-integrity2'
+BUILD='R1-20261129-coverage1'
 IST=timezone(timedelta(hours=5,minutes=30))
 def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
 def verify_capture(c):
@@ -16,7 +16,7 @@ def run(data):
     if not data.get('complete'):raise ValueError('incomplete')
     reports=[]; groups={}; coverage=[]
     for day in data['days']:
-        captures=day['result'].get('captures',[]);coverage.append({'day':day['day'],'captures':len(captures)})
+        captures=day['result'].get('captures',[]);coverage.append({'day':day['day'],'captures':len(captures),'collection_status':day['result'].get('status')})
         for c in captures:
             rows=c['candles']; premium=c['source']=='Upstox premium'; n=1 if premium else int(c['interval']); d=day['day'] if premium else c['day']; start=datetime.combine(date.fromisoformat(d),time(9,15),IST); expected={start+timedelta(minutes=i) for i in range(0,375,n)}; seen={}; invalid=duplicate=outside=0
             for row in rows:
@@ -26,7 +26,9 @@ def run(data):
                 if t not in expected:outside+=1;continue
                 if t in seen:duplicate+=1;continue
                 seen[t]=(o,h,l,cl,v)
-            hash_mode=verify_capture(c); hash_ok=hash_mode!='mismatch'; missing=len(expected-set(seen)); r=dict(day=d,interval=n,source=c['source'],instrument=c.get('instrument',c.get('path')),period='training_or_warmup' if d<='2026-11-23' else 'holdout_period',rows=len(rows),valid=len(seen),missing=missing,duplicate=duplicate,outside=outside,invalid=invalid,hash_ok=hash_ok,hash_mode=hash_mode,strict_pass=hash_ok and not any((missing,duplicate,outside,invalid)));reports.append(r)
+            hash_mode=verify_capture(c); hash_ok=hash_mode!='mismatch'; missing=len(expected-set(seen)); r=dict(day=d,interval=n,source=c['source'],instrument=c.get('instrument',c.get('path')),period='training_or_warmup' if d<='2026-11-23' else 'holdout_period',rows=len(rows),valid=len(seen),missing=missing,duplicate=duplicate,outside=outside,invalid=invalid,hash_ok=hash_ok,hash_mode=hash_mode,strict_pass=hash_ok and not any((missing,duplicate,outside,invalid)));r["session_pass"]=hash_ok and not any((missing,duplicate,invalid))
+            r["excluded_outside_session"]=outside
+            reports.append(r)
             if not premium:groups[(d,c.get('instrument'),n)]=seen
     aggregation=[]
     for (d,key,n),target in groups.items():
