@@ -36,7 +36,7 @@ def cache_diagnostics():
         'intraday_cache_ttl_seconds': _ttl('/v3/historical-candle/intraday/example/minutes/1'),
         'inflight_requests': len(_INFLIGHT),
         'cooldown_remaining_seconds': max(0, int(_COOLDOWN_UNTIL - now + .999)),
-        'min_request_spacing_seconds': max(0.0, float(os.getenv('NST_UPSTOX_MIN_REQUEST_SPACING_SECONDS', '2'))),
+        'min_request_spacing_seconds': max(0.0, float(os.getenv('NST_UPSTOX_MIN_REQUEST_SPACING_SECONDS', '4'))),
         **_STATS, 'stale_data_served': False, 'research_only': True,
         'decision': 'NO_TRADE', 'signal_enabled': False,
     }
@@ -44,7 +44,7 @@ def cache_diagnostics():
 
 async def _pace_upstream():
     global _NEXT_REQUEST_AT
-    spacing = max(0.0, float(os.getenv('NST_UPSTOX_MIN_REQUEST_SPACING_SECONDS', '2')))
+    spacing = max(0.0, float(os.getenv('NST_UPSTOX_MIN_REQUEST_SPACING_SECONDS', '4')))
     async with _PACING_LOCK:
         now = time.monotonic()
         if now < _COOLDOWN_UNTIL:
@@ -79,8 +79,10 @@ def _ttl(path):
                 return max(60, min(3600, int(os.getenv('NST_CLOSED_SESSION_CACHE_SECONDS', '900'))))
             return max(10, min(60, int(os.getenv('NST_CANDLE_CACHE_SECONDS', '30'))))
         return max(60, min(3600, int(os.getenv('NST_HISTORICAL_CACHE_SECONDS', '600'))))
+    if '/option/contract' in path:
+        return 300
     if '/option/chain' in path:
-        return 10
+        return 15
     return 3
 
 
@@ -88,11 +90,11 @@ def _retry_seconds(header):
     if not header:
         return 60
     try:
-        return max(1, min(900, int(float(header))))
+        return max(1, int(float(header) + .999))
     except (TypeError, ValueError, OverflowError):
         try:
             d = parsedate_to_datetime(header)
-            return max(1, min(900, int((d - datetime.now(timezone.utc)).total_seconds())))
+            return max(1, int((d - datetime.now(timezone.utc)).total_seconds() + .999))
         except (TypeError, ValueError, OverflowError):
             return 60
 

@@ -1527,7 +1527,9 @@ async def r1_acceptance():
         except asyncio.TimeoutError:
             return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'TIMEOUT'}
         except HTTPException as exc:
-            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'HTTP_ERROR', 'http_status':exc.status_code}
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            code = detail.get('code')
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category': code if code in ('UPSTREAM_COOLDOWN','UPSTREAM_RATE_LIMIT') else 'HTTP_ERROR', 'http_status':exc.status_code}
         except Exception:
             return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'INTERNAL_ERROR'}
     async def storage():

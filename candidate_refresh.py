@@ -84,6 +84,11 @@ class CandidateRefresh:
             self.failure_count += 1
             # HTTP 429 and unknown failures retain normal cadence to avoid retry storms.
             self.next_delay = self.retry_interval if isinstance(exc, (TimeoutError, ConnectionError)) else self.interval
+            detail = getattr(exc, 'detail', None)
+            if isinstance(detail, dict) and detail.get('code') in ('UPSTREAM_COOLDOWN', 'UPSTREAM_RATE_LIMIT'):
+                delay = detail.get('retry_after_seconds')
+                if isinstance(delay, (int, float)) and 0 < delay < float('inf'):
+                    self.next_delay = max(self.interval, delay + 2)
 
     def _accept(self, result):
         """Classify rejected observations without leaking broker payloads or secrets."""
