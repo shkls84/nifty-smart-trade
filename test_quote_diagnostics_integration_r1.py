@@ -15,7 +15,7 @@ def test_signal_exposes_actual_quote_provenance_blockers():
 
 def test_duplicate_atm_strikes_do_not_get_verified_quote():
     rows = chain()
-    result = assess(frames(), rows + [dict(rows[0])], '2099-11-19')
+    result = assess(frames(), rows + [dict(rows[1])], '2099-11-19')
     assert result['decision'] == 'NO_TRADE'
     assert result['quote_diagnostics'] is None
     assert 'ATM_STRIKE_NOT_UNIQUE' in result['blockers']

@@ -3,9 +3,9 @@ import strategy_bulk_r1 as b
 E=dict(timestamp='2026-11-16T04:45:00+00:00',side='CE',spot=25302,rule='a')
 A=dict(status='COMPLETE',comparison_result=dict(historical_signal_events=[E,dict(E,rule='b')]))
 class Memory:
-    def __init__(self):self.states={}
-    async def load(self,key):return self.states.get(key)
-    async def save(self,key,state):self.states[key]=state
+    state=None
+    async def load(self,key):return self.state
+    async def save(self,key,state):self.state=state
 
 def test_dedup():
     assert b.opportunities(A['comparison_result']['historical_signal_events'])[0]['rules']==['a','b']
@@ -29,4 +29,4 @@ async def test_failure_no_advance(monkeypatch):
     async def batch(*args):return dict(status='CONTRACT_FETCH_FAILED')
     monkeypatch.setattr(b,'batch',batch)
     r=await b.run(A,fetch,store,50,1,20,True,b.digest(A['comparison_result']['historical_signal_events']))
-    assert r['status']=='RETRY_REQUIRED' and all(not v['records'] for v in store.states.values())
+    assert r['status']=='RETRY_REQUIRED' and store.state['records']==[]

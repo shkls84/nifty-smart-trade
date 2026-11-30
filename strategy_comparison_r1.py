@@ -36,6 +36,22 @@ def advanced(events,days):
         windows.append({'development_start':str(days[i-30]),'development_end':str(days[i-1]),'evaluation_start':str(days[i]),'evaluation_end':str(days[i+9]),'development':summarize(e for e in events if e[0] in train),'evaluation':summarize(e for e in events if e[0] in test)})
     return {'walk_forward_fixed_rules':windows,'side':{name:summarize(e for e in events if e[1]==side) for name,side in [('CE',1),('PE',-1)]},'prior_15m_regime':{r:summarize(e for e in events if e[2]==r) for r in ('bullish','bearish','sideways')},'session_baseline':{str(d):summarize(e for e in events if e[0]==d)['baseline'] for d in days},'options_backtest_status':'BLOCKED_NO_HISTORICAL_OPTION_QUOTES','confidence_calibrated':False,'major_move_validated':False,'regime_method':'Prior completed 15m close versus EMA50, within 0.25 ATR classified sideways; descriptive only.'}
 
+def event_at(mtf, cutoff):
+    """Causal frozen combined-rule event; never consumes the next bar."""
+    if cutoff.tzinfo is None: raise ValueError('Timezone required')
+    frames=mtf.get('timeframes',{})
+    f=[x for x in _bars(frames.get('5',{}).get('candles',[]),5) if x[0]+timedelta(minutes=5)<=cutoff]
+    s=[x for x in _bars(frames.get('15',{}).get('candles',[]),15) if x[0]+timedelta(minutes=15)<=cutoff]
+    if len(f)<50 or len(s)<50 or f[-1][0]+timedelta(minutes=5)!=cutoff or cutoff-(s[-1][0]+timedelta(minutes=15))>=timedelta(minutes=15): return []
+    a=[r for _,r in f[-250:]]; b=[r for _,r in s[-250:]]
+    side=_direction(a)
+    if not side or side!=_direction(b): return []
+    aa,bb=analyze(a),analyze(b); x,y=flags(a,side,aa),flags(b,side,bb)
+    both={k:x[k] and y[k] for k in x}
+    delta=float(b[-1]['close'])-bb['ema50']; regime='sideways' if abs(delta)<=.25*bb['atr14'] else 'bullish' if delta>0 else 'bearish'
+    patterns=selections(f[-21:],s[-21:],side,aa,bb)
+    return [dict(timestamp=cutoff.isoformat(),side='CE' if side==1 else 'PE',spot=float(a[-1]['close']),rule=rule) for rule,ok in combined_select(side,regime,both,patterns).items() if ok]
+
 def compare(mtf):
     frames=mtf.get('timeframes',{}); f=_bars(frames.get('5',{}).get('candles',[]),5); s=_bars(frames.get('15',{}).get('candles',[]),15)
     days=sorted({t.astimezone(IST).date() for t,_ in f}); split=days[max(1,int(len(days)*.7))] if len(days)>1 else None

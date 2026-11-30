@@ -3,12 +3,16 @@ import os
 import sqlite3
 import threading
 from datetime import datetime, timezone
+from contextlib import closing
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Asia/Kolkata")
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 router = APIRouter(prefix='/api/paper', tags=['paper-research'])
 _LOCK = threading.RLock()
@@ -40,6 +44,7 @@ def _connect():
 
 
 class PaperEntry(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     option_type: Literal['CE', 'PE']
     strike: float = Field(gt=0)
     expiry: str
@@ -64,10 +69,10 @@ class PaperEntry(BaseModel):
             raise ValueError('quote_time must include timezone')
         if self.quote_time.astimezone(timezone.utc) > datetime.now(timezone.utc):
             raise ValueError('quote_time cannot be in the future')
-        if expiry_date < self.quote_time.date():
+        if expiry_date < max(self.quote_time.astimezone(IST).date(), datetime.now(IST).date()):
             raise ValueError('expiry must not predate quote date')
         risk = (self.entry_price - self.stop_loss) / self.entry_price
-        if not 0.05 <= risk <= 0.08:
+        if not 0.05 - 1e-12 <= risk <= 0.08 + 1e-12:
             raise ValueError('paper stop loss must be 5–8% below entry')
         if not self.entry_price < self.target1 < self.target2 < self.target3:
             raise ValueError('targets must increase above entry price')
@@ -75,6 +80,7 @@ class PaperEntry(BaseModel):
 
 
 class PaperMark(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
     premium: float = Field(gt=0)
     observed_at: datetime
     source: str = Field(min_length=3, max_length=120)
@@ -88,7 +94,7 @@ class PaperMark(BaseModel):
 
 @router.get('/status')
 def paper_status():
-    with _LOCK, _connect() as con:
+    with _LOCK, closing(_connect()) as con, con:
         rows = con.execute('SELECT status, COUNT(*) n FROM paper_trades GROUP BY status').fetchall()
     return {'mode': 'manual_paper_journal', 'research_only': True,
             'automatic_trading': False, 'signal_enabled': False,
@@ -102,8 +108,15 @@ def paper_status():
 @router.post('/trades', status_code=201)
 def create_paper_trade(payload: PaperEntry):
     identifier = str(uuid4())
-    now = datetime.now(timezone.utc).isoformat()
-    with _LOCK, _connect() as con:
+    from r1_daily_limit import observe_daily_limit
+    from contextlib import closing
+    with _LOCK, closing(_connect()) as con, con:
+        con.execute('BEGIN IMMEDIATE')
+        clock = datetime.now(timezone.utc)
+        limit = observe_daily_limit(clock, con.execute('SELECT created_at FROM paper_trades'))
+        if limit['status'] != 'PAPER_LIMIT_UNUSED':
+            raise HTTPException(409 if limit['status'] == 'PAPER_LIMIT_REACHED' else 503, limit['status'])
+        now = clock.isoformat()
         con.execute('''INSERT INTO paper_trades
           (id, created_at, instrument_key, option_type, strike, expiry, entry_price,
            stop_loss, target1, target2, target3, quantity, quote_time, quote_source, note)
@@ -118,7 +131,7 @@ def create_paper_trade(payload: PaperEntry):
 
 @router.get('/trades')
 def list_paper_trades():
-    with _LOCK, _connect() as con:
+    with _LOCK, closing(_connect()) as con, con:
         rows = con.execute('SELECT * FROM paper_trades ORDER BY created_at DESC LIMIT 200').fetchall()
     return {'trades': [dict(r) for r in rows], 'research_only': True,
             'quote_verified': False, 'automatic_trading': False}
@@ -126,12 +139,15 @@ def list_paper_trades():
 
 @router.post('/trades/{trade_id}/marks')
 def add_paper_mark(trade_id: str, payload: PaperMark):
-    with _LOCK, _connect() as con:
+    with _LOCK, closing(_connect()) as con, con:
+        con.execute('BEGIN IMMEDIATE')
         trade = con.execute('SELECT * FROM paper_trades WHERE id=?', (trade_id,)).fetchone()
         if not trade:
             raise HTTPException(404, 'Paper trade not found')
         if trade['status'] != 'OPEN':
             raise HTTPException(409, 'Paper trade already closed')
+        if payload.observed_at.astimezone(IST).date() > datetime.fromisoformat(trade['expiry']).date():
+            raise HTTPException(422, 'Observation cannot postdate contract expiry')
         if payload.observed_at.astimezone(timezone.utc) < datetime.fromisoformat(trade['quote_time']).astimezone(timezone.utc):
             raise HTTPException(422, 'Mark cannot predate entry quote')
         previous = con.execute('SELECT observed_at FROM paper_marks WHERE trade_id=? ORDER BY id DESC LIMIT 1', (trade_id,)).fetchone()
@@ -149,14 +165,20 @@ def add_paper_mark(trade_id: str, payload: PaperMark):
 
 @router.post('/trades/{trade_id}/close')
 def close_paper_trade(trade_id: str, payload: PaperMark):
-    with _LOCK, _connect() as con:
+    with _LOCK, closing(_connect()) as con, con:
+        con.execute('BEGIN IMMEDIATE')
         trade = con.execute('SELECT * FROM paper_trades WHERE id=?', (trade_id,)).fetchone()
         if not trade:
             raise HTTPException(404, 'Paper trade not found')
         if trade['status'] != 'OPEN':
             raise HTTPException(409, 'Already closed')
+        if payload.observed_at.astimezone(IST).date() > datetime.fromisoformat(trade['expiry']).date():
+            raise HTTPException(422, 'Observation cannot postdate contract expiry')
         if payload.observed_at.astimezone(timezone.utc) < datetime.fromisoformat(trade['quote_time']).astimezone(timezone.utc):
             raise HTTPException(422, 'Close cannot predate entry')
+        previous = con.execute('SELECT observed_at FROM paper_marks WHERE trade_id=? ORDER BY id DESC LIMIT 1', (trade_id,)).fetchone()
+        if previous and payload.observed_at < datetime.fromisoformat(previous['observed_at']):
+            raise HTTPException(422, 'Close cannot predate latest mark')
         con.execute("UPDATE paper_trades SET status='CLOSED',exit_price=?,closed_at=? WHERE id=?",
                     (payload.premium, payload.observed_at.isoformat(), trade_id))
         pnl = (payload.premium - trade['entry_price']) * trade['quantity']
@@ -167,7 +189,7 @@ def close_paper_trade(trade_id: str, payload: PaperMark):
 
 @router.get('/performance')
 def paper_performance():
-    with _LOCK, _connect() as con:
+    with _LOCK, closing(_connect()) as con, con:
         rows = con.execute("SELECT entry_price,exit_price,quantity FROM paper_trades WHERE status='CLOSED'").fetchall()
     pnls = [(r['exit_price']-r['entry_price'])*r['quantity'] for r in rows]
     return {'closed_trades': len(pnls), 'wins': sum(x>0 for x in pnls),
@@ -175,3 +197,26 @@ def paper_performance():
             'win_rate': round(sum(x>0 for x in pnls)/len(pnls),4) if pnls else None,
             'fees_included': False, 'slippage_included': False,
             'quote_verified': False, 'research_only': True}
+
+
+@router.get('/trades/{trade_id}/timeline')
+def paper_timeline(trade_id: str):
+    with _LOCK, closing(_connect()) as con, con:
+        con.execute('BEGIN')
+        trade = con.execute('SELECT * FROM paper_trades WHERE id=?', (trade_id,)).fetchone()
+        if not trade:
+            raise HTTPException(404, 'Paper trade not found')
+        marks = con.execute('SELECT observed_at,premium,source FROM paper_marks WHERE trade_id=? ORDER BY id', (trade_id,)).fetchall()
+    return {'trade': dict(trade), 'marks': [dict(m) for m in marks],
+            'research_only': True, 'quote_verified': False, 'automatic_trading': False}
+
+
+@router.get('/performance/cost-scenario')
+def paper_cost_scenario(cost_per_trade: float = 100.0):
+    import math
+    if not math.isfinite(cost_per_trade) or not 0 <= cost_per_trade <= 100000:
+        raise HTTPException(422, 'Invalid cost scenario')
+    with _LOCK, closing(_connect()) as con, con:
+        rows = con.execute("SELECT entry_price,exit_price,quantity FROM paper_trades WHERE status='CLOSED'").fetchall()
+    gross = sum((r['exit_price']-r['entry_price'])*r['quantity'] for r in rows)
+    return dict(closed_trades=len(rows), gross_pnl=round(gross,2), assumed_cost_per_trade=cost_per_trade, net_scenario_pnl=round(gross-len(rows)*cost_per_trade,2), actual_costs_verified=False, research_only=True, automatic_trading=False)

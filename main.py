@@ -385,29 +385,48 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
     result['candle_freshness'] = freshness
     result['blockers'] = list(dict.fromkeys([*result['blockers'], *freshness['blockers']]))
     if not freshness['gate_passed']:
-        result.update(candidate_side=None, strike=None, indicative_scenario=None, quote_diagnostics=None)
+        result.update(candidate_side=None, strike=None, indicative_scenario=None, quote_diagnostics=None, frozen_policy_observation=None)
+    from r1_live_context import observe, anchors
+    observation_time = datetime.now(timezone.utc)
+    result['index_filter_observation'] = observe(mtf, result.get('candidate_side'), observation_time)
+    try:
+        result['event_anchor_candidates'] = anchors(mtf, result.get('candidate_side'), observation_time)
+    except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+        result['event_anchor_candidates'] = []
     result['warmup'] = mtf.get('warmup')
     result['reconciliation'] = mtf.get('reconciliation')
     # Only the scheduled candidate worker owns the shared WebSocket selection.
     # A read-only diagnostics GET must not switch the active contract or clear
     # live depth evidence while the worker is publishing another candidate.
-    if select_contract:
-        # Candidate observation only: resolve the exact broker-listed contract.
-        # A subscription is not a verified quote or a trade authorization.
-        from option_subscription import resolve_contract
-        if result.get('candidate_side') and result.get('strike') is not None:
-            try:
-                contracts = await get_json('/v2/option/contract',
-                    {'instrument_key': os.getenv('NIFTY_INSTRUMENT_KEY', KEY)})
-                contract_key = resolve_contract(contracts.get('data'), expiry=expiry_date,
-                    strike=result['strike'], side=result['candidate_side'])
+    # Resolve read-only identity too; only the worker may mutate the subscription.
+    from option_subscription import resolve_contract
+    if result.get('candidate_side') and result.get('strike') is not None:
+        try:
+            contracts = await get_json('/v2/option/contract',
+                {'instrument_key': os.getenv('NIFTY_INSTRUMENT_KEY', KEY)})
+            contract_key = resolve_contract(contracts.get('data'), expiry=expiry_date,
+                strike=result['strike'], side=result['candidate_side'])
+            if select_contract:
                 option_subscription.select(contract_key)
-            except Exception as exc:
+            result['premium_preview'] = None
+            if contract_key and contract_key == option_subscription.snapshot().get('instrument_key') and result.get('parameters', {}).get('observed_ask'):
+                from r1_live_premium import collect
+                try:
+                    result['premium_preview'] = await asyncio.wait_for(collect(get_json, contract_key,
+                        result['candidate_side'], result['parameters']['observed_ask'], observation_time, result['event_anchor_candidates']), timeout=5)
+                except Exception as exc:
+                    result['premium_preview_error'] = type(exc).__name__
+        except Exception as exc:
+            if select_contract:
                 option_subscription.select(None)
-                result['option_subscription_error_type'] = type(exc).__name__
-        else:
-            option_subscription.select(None)
+            result['option_subscription_error_type'] = type(exc).__name__
+    elif select_contract:
+        option_subscription.select(None)
     result['option_subscription'] = option_subscription.snapshot()
+    from r1_live_context import combine
+    result['frozen_trigger_observation'] = combine(result)
+    from r1_daily_limit import journal_observation
+    result['frozen_trigger_observation']['daily_limit'] = journal_observation(observation_time)
     return result
 
 import asyncio
@@ -433,6 +452,9 @@ async def auto_trade_plan():
         'decision': 'NO_TRADE', 'signal_ready': False,
         'candidate_side': diagnostic.get('candidate_side'),
         'observed_strike': diagnostic.get('strike'),
+        'frozen_policy_observation': diagnostic.get('frozen_policy_observation'),
+        'index_filter_observation': diagnostic.get('index_filter_observation'),
+        'frozen_trigger_observation': diagnostic.get('frozen_trigger_observation'),
         'expiry': diagnostic.get('expiry'),
         'entry': None, 'stop_loss': None, 'target1': None,
         'target2': None, 'target3': None,
@@ -1472,3 +1494,39 @@ async def strategy35_audit(request:Request):
 @app.get('/strategy35-backtesting',response_class=HTMLResponse)
 async def strategy35_browser():
     return HTMLResponse(Path(__file__).with_name('strategy35_browser.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+@app.get('/api/r1-consolidated-version')
+def r1_consolidated_version():
+    from r1_consolidated import BUILD
+    return {'build':BUILD,'research_only':True,'automatic_trading':False}
+
+@app.post('/api/r1-consolidated-audit')
+async def r1_consolidated_audit(request:Request):
+    import json
+    from r1_consolidated import run
+    if not _s31_auth(request.headers.get('x-nst-bulk-token','')):return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    raw=bytearray()
+    async for chunk in request.stream():
+        if len(raw)+len(chunk)>8000000:return JSONResponse({'status':'REPORT_TOO_LARGE'},status_code=413)
+        raw.extend(chunk)
+    try:
+        data=json.loads(raw);return run(data['coverage'],data['bulk'])
+    except (ValueError,KeyError,TypeError,AttributeError,OverflowError):return JSONResponse({'status':'INVALID_OR_UNMATCHED_REPORT'},status_code=400)
+
+@app.get('/r1-consolidated',response_class=HTMLResponse)
+def r1_consolidated_browser():
+    return HTMLResponse(Path(__file__).with_name('r1_consolidated.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
+
+@app.get('/api/r1-acceptance')
+async def r1_acceptance():
+    from r1_acceptance import summarize
+    from paper_tracker import paper_status
+    try:
+        diagnostic = await asyncio.wait_for(manual_signal_diagnostics(), timeout=20)
+    except Exception:
+        diagnostic = {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE']}
+    try:
+        journal = await asyncio.to_thread(paper_status)
+    except Exception:
+        journal = {}
+    return summarize(diagnostic,journal)

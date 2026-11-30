@@ -63,12 +63,20 @@ def assess(mtf, option_rows, expiry, now=None):
                 blockers.append('OPTION_STRIKES_MISSING')
             else:
                 spot = spots[0]
+                from r1_policy import observation
+                result['frozen_policy_observation'] = observation(result['candidate_side'], spot, [r['strike_price'] for r in valid], now)
+                if result['frozen_policy_observation']['strike'] is None:
+                    blockers.append('FROZEN_ITM_STRIKE_MISSING')
+                blockers.extend(result['frozen_policy_observation']['blockers'])
                 closest_distance = min(abs(r['strike_price'] - spot) for r in valid)
                 closest = [r for r in valid if abs(r['strike_price'] - spot) == closest_distance]
+                selected = [r for r in valid if r['strike_price'] == result['frozen_policy_observation']['strike']]
                 if len(closest) != 1:
                     blockers.append('ATM_STRIKE_NOT_UNIQUE')
+                elif len(selected) != 1:
+                    blockers.append('ITM_STRIKE_NOT_UNIQUE_OR_MISSING')
                 else:
-                    row = closest[0]
+                    row = selected[0]
                     contract = row.get(side)
                     quote = contract.get('market_data') if isinstance(contract, dict) else None
                     quote = quote if isinstance(quote, dict) else {}
@@ -89,7 +97,7 @@ def assess(mtf, option_rows, expiry, now=None):
                         result['parameters'].update(observed_bid=bid, observed_ask=ask,
                                                     observed_spread_pct=round(100 * (ask - bid) / ((ask + bid) / 2), 3),
                                                     observed_volume=quote['volume'], observed_oi=quote['oi'])
-                        result['indicative_scenario'] = indicative_levels(ask, bid)
+                        result['indicative_scenario'] = indicative_levels(ask, bid, sl_pct=result['frozen_policy_observation']['stop_pct'])
                         # Broker timestamps and independently verified quote provenance remain required.
                         blockers.extend(reason for reason in result['quote_diagnostics']['reasons']
                                         if reason not in blockers)

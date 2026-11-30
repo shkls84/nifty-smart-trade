@@ -13,7 +13,7 @@ def test_three_research_levels_and_safety():
 
 def test_no_trade_even_with_scenario():
     result = assess(frames(), chain(), '2099-11-19')
-    assert result['indicative_scenario']['illustrative_stop'] == 94
+    assert result['indicative_scenario']['illustrative_stop'] == 93
     assert result['entry'] is None and result['stop_loss'] is None and result['targets'] == []
     assert result['decision'] == 'NO_TRADE' and not result['signal_ready']
 
