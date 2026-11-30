@@ -1521,12 +1521,19 @@ def r1_consolidated_browser():
 async def r1_acceptance():
     from r1_acceptance import summarize
     from paper_tracker import paper_status
-    try:
-        diagnostic = await asyncio.wait_for(manual_signal_diagnostics(), timeout=20)
-    except Exception:
-        diagnostic = {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE']}
-    try:
-        journal = await asyncio.to_thread(paper_status)
-    except Exception:
-        journal = {}
+    async def live():
+        try:
+            return await asyncio.wait_for(manual_signal_diagnostics(), timeout=45)
+        except asyncio.TimeoutError:
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'TIMEOUT'}
+        except HTTPException as exc:
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'HTTP_ERROR', 'http_status':exc.status_code}
+        except Exception:
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'INTERNAL_ERROR'}
+    async def storage():
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(paper_status), timeout=15)
+        except Exception:
+            return {'failure_category':'STORAGE_CHECK_FAILED'}
+    diagnostic, journal = await asyncio.gather(live(), storage())
     return summarize(diagnostic,journal)
