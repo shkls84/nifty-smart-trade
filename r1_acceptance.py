@@ -2,7 +2,7 @@
 def summarize(diagnostic, journal):
     d=diagnostic or {}; j=journal or {}; f=d.get('frozen_trigger_observation') or {}
     return {'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,
-            'diagnostic_evidence':{'failure_category':d.get('failure_category'),'http_status':d.get('http_status'),'storage_mode':j.get('storage'),'database_path_configured':j.get('database_path_configured',False),'storage_failure':j.get('failure_category')},
+            'diagnostic_evidence':{'failure_category':d.get('failure_category'),'http_status':d.get('http_status'),'retry_after_seconds':d.get('retry_after_seconds'),'storage_mode':j.get('storage'),'database_path_configured':j.get('database_path_configured',False),'storage_failure':j.get('failure_category')},
             'candidate':{'side':d.get('candidate_side'),'strike':d.get('strike'),'expiry':d.get('expiry')},
             'checks':{'candle_freshness_observed':(d.get('candle_freshness') or {}).get('gate_passed') is True,
                       'event_anchor_observed':f.get('anchor_match_observed') is True,

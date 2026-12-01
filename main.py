@@ -355,12 +355,21 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
             raise
 
 
+_latest_worker_diagnostic = None
+_latest_worker_at = None
+
 async def _scheduled_candidate_observation():
+    global _latest_worker_diagnostic, _latest_worker_at
     from option_subscription import option_subscription
     async with _candidate_lock:
         try:
-            return await _manual_signal_diagnostics()
+            result = await _manual_signal_diagnostics()
+            _latest_worker_diagnostic = result
+            _latest_worker_at = __import__("time").monotonic()
+            return result
         except BaseException:
+            _latest_worker_diagnostic = None
+            _latest_worker_at = None
             option_subscription.select(None)
             raise
 
@@ -1522,16 +1531,17 @@ async def r1_acceptance():
     from r1_acceptance import summarize
     from paper_tracker import paper_status
     async def live():
-        try:
-            return await asyncio.wait_for(manual_signal_diagnostics(), timeout=45)
-        except asyncio.TimeoutError:
-            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'TIMEOUT'}
-        except HTTPException as exc:
-            detail = exc.detail if isinstance(exc.detail, dict) else {}
-            code = detail.get('code')
-            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category': code if code in ('UPSTREAM_COOLDOWN','UPSTREAM_RATE_LIMIT') else 'HTTP_ERROR', 'http_status':exc.status_code}
-        except Exception:
-            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'INTERNAL_ERROR'}
+        from upstox import cache_diagnostics
+        import time
+        budget = cache_diagnostics()
+        remaining = budget['cooldown_remaining_seconds']
+        if remaining:
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'UPSTREAM_COOLDOWN', 'http_status':503, 'retry_after_seconds':remaining}
+        if not candidate_refresh.is_open():
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'MARKET_CLOSED'}
+        if _latest_worker_diagnostic is None or _latest_worker_at is None or not 0 <= time.monotonic()-_latest_worker_at < 120:
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'WORKER_EVIDENCE_PENDING'}
+        return apply_freshness_gate(_latest_worker_diagnostic, candidate_refresh)
     async def storage():
         try:
             return await asyncio.wait_for(asyncio.to_thread(paper_status), timeout=15)
