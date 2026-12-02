@@ -31,10 +31,21 @@ def anchors(mtf, side, now):
     if side not in ('CE','PE') or now.tzinfo is None: return []
     cutoff=now.astimezone(IST).replace(second=0,microsecond=0)
     if not 645<=cutoff.hour*60+cutoff.minute<930: return []
-    return [e for i in range(11 if side=='PE' else 1)
+    return [e for i in range(11 if side=='PE' else 5)
             for t in [cutoff-timedelta(minutes=i)]
             if t.hour*60+t.minute>=645 and t.minute%5==0
-            for e in event_at(mtf,t) if e['side']==side]
+            for e in event_at(mtf,t) if e['side']==side
+            and (side!='CE' or observe(mtf,side,t).get('filter_passed'))]
+
+def _recent_ce(anchor, observation):
+    try:
+        a,b=(datetime.fromisoformat(x) for x in (anchor,observation))
+        return (a.tzinfo is not None and b.tzinfo is not None
+                and a.astimezone(IST).date()==b.astimezone(IST).date()
+                and a.astimezone(IST).minute%5==0 and a.second==0 and a.microsecond==0
+                and timedelta(0)<=b-a<timedelta(minutes=5))
+    except (TypeError,ValueError):
+        return False
 
 def combine(result):
     index=result.get('index_filter_observation') or {}
@@ -44,5 +55,5 @@ def combine(result):
     matched=bool(premium.get('instrument_key') and premium.get('instrument_key')==sub.get('instrument_key') and index.get('as_of') and index.get('as_of')==premium.get('as_of'))
     observed=bool(side in ('CE','PE') and matched and index.get('filter_passed') and (side=='CE' or premium.get('premium_confirmation_observed')))
     candidates=result.get('event_anchor_candidates') or []
-    verified=bool(matched and (any(e.get('side')=='CE' and e.get('timestamp')==index.get('as_of') for e in candidates) and index.get('filter_passed') if side=='CE' else any(e in candidates and e.get('side')=='PE' for e in premium.get('confirmed_anchors',[])) if side=='PE' else False))
+    verified=bool(matched and (any(e.get('side')=='CE' and _recent_ce(e.get('timestamp'),index.get('as_of')) for e in candidates) if side=='CE' else any(e in candidates and e.get('side')=='PE' for e in premium.get('confirmed_anchors',[])) if side=='PE' else False))
     return dict(research_only=True,decision='NO_TRADE',signal_ready=False,automatic_trading=False,anchor_match_observed=verified,anchor_candidates=result.get('event_anchor_candidates',[]),filters_observed=observed,contract_and_minute_match=matched,event_anchor_verified=False,blockers=['LIVE_EVENT_ANCHOR_UNVERIFIED','DAILY_LIMIT_NOT_CERTIFIED','LIVE_END_TO_END_SIGNAL_CERTIFICATION_PENDING'])
