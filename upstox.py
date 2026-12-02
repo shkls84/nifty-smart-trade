@@ -22,6 +22,7 @@ _LOCK = asyncio.Lock()
 _MAX_CACHE = 128
 # A single process-wide gate paces distinct upstream calls (cache hits do not wait).
 _PACING_LOCK = asyncio.Lock()
+_NETWORK_LOCK = asyncio.Lock()
 _NEXT_REQUEST_AT = 0.0
 _STATS = {'upstream_requests': 0, 'cache_hits': 0, 'singleflight_joins': 0, 'cooldown_blocks': 0, 'cache_misses': 0, 'expired_entries': 0}
 
@@ -49,7 +50,7 @@ async def _pace_upstream():
         now = time.monotonic()
         if now < _COOLDOWN_UNTIL:
             remaining = max(1, int(_COOLDOWN_UNTIL - now + .999))
-            raise HTTPException(503, {'code': 'UPSTREAM_COOLDOWN', 'retry_after_seconds': remaining,
+            raise HTTPException(503, {'code': 'UPSTREAM_COOLDOWN', 'upstream_http_status': 429, 'retry_after_seconds': remaining,
                                        'message': 'Upstox rate-limit cooldown active.'},
                                 headers={'Retry-After': str(remaining)})
         wait = max(0.0, _NEXT_REQUEST_AT - now)
@@ -58,7 +59,7 @@ async def _pace_upstream():
         now = time.monotonic()
         if now < _COOLDOWN_UNTIL:
             remaining = max(1, int(_COOLDOWN_UNTIL - now + .999))
-            raise HTTPException(503, {'code': 'UPSTREAM_COOLDOWN', 'retry_after_seconds': remaining,
+            raise HTTPException(503, {'code': 'UPSTREAM_COOLDOWN', 'upstream_http_status': 429, 'retry_after_seconds': remaining,
                                        'message': 'Upstox rate-limit cooldown active.'},
                                 headers={'Retry-After': str(remaining)})
         _NEXT_REQUEST_AT = now + spacing
@@ -105,6 +106,11 @@ def _key(path, params, token):
 
 
 async def _request(path, params, token):
+    async with _NETWORK_LOCK:
+        return await _request_serial(path, params, token)
+
+
+async def _request_serial(path, params, token):
     global _COOLDOWN_UNTIL
     await _pace_upstream()
     headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
@@ -115,7 +121,7 @@ async def _request(path, params, token):
             seconds = _retry_seconds(response.headers.get('Retry-After'))
             async with _LOCK:
                 _COOLDOWN_UNTIL = max(_COOLDOWN_UNTIL, time.monotonic() + seconds)
-            raise HTTPException(503, {'code': 'UPSTREAM_RATE_LIMIT', 'retry_after_seconds': seconds,
+            raise HTTPException(503, {'code': 'UPSTREAM_RATE_LIMIT', 'upstream_http_status': 429, 'retry_after_seconds': seconds,
                                       'message': 'Upstox rate limited requests; retry later. No automatic retry.'},
                                 headers={'Retry-After': str(seconds)})
         if response.status_code >= 400:
@@ -151,7 +157,7 @@ async def get_json(path: str, params: dict | None = None) -> dict:
         if now < _COOLDOWN_UNTIL:
             seconds = max(1, int(_COOLDOWN_UNTIL - now) + 1)
             _STATS['cooldown_blocks'] += 1
-            raise HTTPException(503, {'code':'UPSTREAM_COOLDOWN', 'retry_after_seconds': seconds,
+            raise HTTPException(503, {'code':'UPSTREAM_COOLDOWN', 'upstream_http_status':429, 'retry_after_seconds': seconds,
                                       'message':'Upstox rate-limit cooldown active.'},
                                 headers={'Retry-After': str(seconds)})
         task = _INFLIGHT.get(key)

@@ -289,32 +289,23 @@ async def _warmup_mtf_diagnostics():
     dates = recent_completed_sessions(today, count=3)
     sessions = []
     failures = []
+    from zoneinfo import ZoneInfo
+    ist = ZoneInfo('Asia/Kolkata')
+    async def history(interval):
+        if not dates:
+            return []
+        key = quote(os.getenv('NIFTY_INSTRUMENT_KEY', KEY), safe='')
+        path = f'/v3/historical-candle/{key}/minutes/{interval}/{max(dates).isoformat()}/{min(dates).isoformat()}'
+        rows = parse_candles(await get_json(path))
+        allowed = set(dates)
+        return [r for r in rows if datetime.fromisoformat(r['timestamp'].replace('Z','+00:00')).astimezone(ist).date() in allowed]
+    previous = await history(1)
     for day in dates:
-        try:
-            sessions.append((await fetch_candles(1, day))['candles'])
-        except Exception as exc:
-            failures.append({'date': str(day), 'interval': 1, 'error_type': type(exc).__name__})
-    try:
-        sessions.append((await fetch_candles(1))['candles'])
-    except Exception as exc:
-        sessions.append([])
-        failures.append({'date': str(today), 'interval': 1, 'error_type': type(exc).__name__})
+        sessions.append([r for r in previous if datetime.fromisoformat(r['timestamp'].replace('Z','+00:00')).astimezone(ist).date() == day])
+    sessions.append((await fetch_candles(1))['candles'])
     direct = {}
     for interval in (5, 15):
-        rows = []
-        complete = True
-        for day in dates:
-            try:
-                rows.extend((await fetch_candles(interval, day))['candles'])
-            except Exception as exc:
-                complete = False
-                failures.append({'date': str(day), 'interval': interval, 'error_type': type(exc).__name__})
-        try:
-            rows.extend((await fetch_candles(interval))['candles'])
-        except Exception as exc:
-            complete = False
-            failures.append({'date': str(today), 'interval': interval, 'error_type': type(exc).__name__})
-        direct[interval] = rows if complete else None
+        direct[interval] = await history(interval) + (await fetch_candles(interval))['candles']
     result = build_warmup(sessions, direct[5], direct[15], now=now)
     result['warmup']['requested_previous_sessions'] = [str(d) for d in dates]
     result['warmup']['fetch_failures'] = failures
@@ -443,7 +434,7 @@ from candidate_refresh import CandidateRefresh
 from candidate_signal_gate import apply_freshness_gate
 from option_subscription import option_subscription
 _candidate_lock = asyncio.Lock()
-candidate_refresh = CandidateRefresh(_scheduled_candidate_observation, lambda: option_subscription.select(None))
+candidate_refresh = CandidateRefresh(_scheduled_candidate_observation, lambda: option_subscription.select(None), timeout=90)
 
 @app.get('/api/candidate-refresh-status')
 def candidate_refresh_status():
