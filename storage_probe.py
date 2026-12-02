@@ -62,3 +62,19 @@ def arm_storage_probe():
 def storage_probe_status():
     with _LOCK, closing(_connect()) as con, con:
         return _read_status(con)
+
+
+@router.post('/storage-probe/logical-restore-drill')
+def logical_restore_drill():
+    """Bounded, non-destructive logical snapshot drill; returns metadata only."""
+    from backup_restore import snapshot, restore_drill
+    from fastapi import HTTPException
+    if not _postgres_configured():
+        raise HTTPException(409, 'POSTGRES_REQUIRED')
+    try:
+        with _LOCK, closing(_connect()) as con, con:
+            con.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+            data = snapshot(con)
+        return restore_drill(data)
+    except Exception:
+        raise HTTPException(503, 'LOGICAL_RESTORE_DRILL_FAILED') from None
