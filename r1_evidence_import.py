@@ -3,6 +3,7 @@ from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import HTMLResponse
 from r1_reconciliation import compare_candles, compare_fills
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 import json
 from r1_evidence_audit import audit
 from starlette.concurrency import run_in_threadpool
@@ -22,8 +23,12 @@ def reconcile(payload):
         if any(r.get('instrument')!=instrument for r in a+b): raise ValueError('instrument mismatch')
         result=compare_candles(a,b)
         if 'error' not in result:
-            times=sorted(datetime.fromisoformat(r['timestamp']) for r in a)
-            gaps=sum(1 for x,y in zip(times,times[1:]) if y-x!=timedelta(minutes=interval))
+            tz=ZoneInfo('Asia/Kolkata')
+            def session_gaps(rows):
+                times=sorted(datetime.fromisoformat(r['timestamp']).astimezone(tz) for r in rows)
+                return sum(1 for x,y in zip(times,times[1:]) if x.date()==y.date() and y-x!=timedelta(minutes=interval))
+            gaps=session_gaps(a)
+            result['reference_interval_discontinuities']=session_gaps(b)
             result.update({'interval_discontinuities':gaps,'coverage_certified':False,'contract_listing_verified':False})
     elif kind=='fills':
         def keyed(rows):
@@ -38,7 +43,7 @@ def reconcile(payload):
         result={'compared':len(common),'mismatches':bad,'missing_reference':len(x.keys()-y.keys()),'missing_primary':len(y.keys()-x.keys()),'matched':bool(common) and x.keys()==y.keys() and bad==0,'broker_provenance_verified':False}
     else: raise ValueError('kind must be candles or fills')
     result['audit']=audit(payload,result)
-    return {'build':'R1-build33-consolidated','kind':kind,'comparison':result,'certified':False,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','persisted':False}
+    return {'build':'R1-build34-session-audit','kind':kind,'comparison':result,'certified':False,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','persisted':False}
 
 @router.post('/api/r1-evidence/compare')
 async def compare(request:Request):
