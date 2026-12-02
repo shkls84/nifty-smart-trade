@@ -12,6 +12,30 @@ def eligible():
     return market_open()
 
 
+def safe_failure(exc):
+    detail = getattr(exc, 'detail', None)
+    status = getattr(exc, 'status_code', None)
+    result = {'failure_category': 'WORKER_TIMEOUT' if isinstance(exc, TimeoutError) else 'WORKER_REFRESH_FAILED'}
+    if type(status) is int and 400 <= status <= 599:
+        result['http_status'] = status
+    if isinstance(detail, dict):
+        code = detail.get('code')
+        if code in ('UPSTREAM_COOLDOWN', 'UPSTREAM_RATE_LIMIT', 'UPSTREAM_ERROR'):
+            result['failure_category'] = code
+        for key in ('upstream_http_status', 'retry_after_seconds'):
+            value = detail.get(key)
+            if type(value) is int and (400 <= value <= 599 if key == 'upstream_http_status' else 0 < value <= 86400):
+                result[key] = value
+    elif isinstance(detail, str):
+        result['failure_category'] = {
+            'No valid broker-listed option expiry available': 'BROKER_EXPIRY_UNAVAILABLE',
+            'UPSTOX_ACCESS_TOKEN not configured on server': 'BROKER_TOKEN_MISSING',
+            'Upstox API timed out': 'UPSTREAM_TIMEOUT',
+            'Upstox API connection failed': 'UPSTREAM_CONNECTION_FAILED',
+        }.get(detail, result['failure_category'])
+    return result
+
+
 class CandidateRefresh:
     def __init__(self, refresh, clear, is_open=eligible, interval=60, timeout=45, retry_interval=15, max_age=120, clock=time.monotonic, today=None):
         self.refresh, self.clear, self.is_open = refresh, clear, is_open
@@ -31,6 +55,7 @@ class CandidateRefresh:
         self.status = 'not_started'
         self.last_attempt = None
         self.last_error = None
+        self.last_error_evidence = None
         self.last_no_candidate_reason = None
         self.last_observation = None
 
@@ -75,11 +100,13 @@ class CandidateRefresh:
                 self.success_count += 1
                 self.last_success = datetime.now(timezone.utc).isoformat()
             self.last_error = None
+            self.last_error_evidence = None
             self.next_delay = 10 if self.status == 'market_closed' else self.interval
         except Exception as exc:
             self.invalidate()
             self.status = 'refresh_failed'
             self.last_error = type(exc).__name__
+            self.last_error_evidence = safe_failure(exc)
             self.last_no_candidate_reason = None
             self.failure_count += 1
             # HTTP 429 and unknown failures retain normal cadence to avoid retry storms.
@@ -156,7 +183,7 @@ class CandidateRefresh:
                 'candidate_age_seconds': None if self.candidate_at is None else round(self.clock()-self.candidate_at, 3),
                 'candidate_max_age_seconds': self.max_age,
                 'status': self.status, 'last_attempt': self.last_attempt,
-                'last_error_type': self.last_error, 'interval_seconds': self.interval,
+                'last_error_type': self.last_error, 'last_error_evidence': self.last_error_evidence, 'interval_seconds': self.interval,
                 'attempt_count': self.attempt_count, 'success_count': self.success_count,
                 'failure_count': self.failure_count, 'no_candidate_count': self.no_candidate_count,
                 'last_successful_refresh': self.last_success, 'planned_delay_seconds': self.next_delay,

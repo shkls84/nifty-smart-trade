@@ -1540,7 +1540,9 @@ async def r1_acceptance():
         if not candidate_refresh.is_open():
             return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'MARKET_CLOSED'}
         if _latest_worker_diagnostic is None or _latest_worker_at is None or not 0 <= time.monotonic()-_latest_worker_at < 120:
-            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'WORKER_EVIDENCE_PENDING'}
+            worker = candidate_refresh.snapshot()
+            evidence = worker.get('last_error_evidence') if worker.get('status') == 'refresh_failed' else None
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'WORKER_EVIDENCE_PENDING', **(evidence or {})}
         return apply_freshness_gate(_latest_worker_diagnostic, candidate_refresh)
     async def storage():
         try:
