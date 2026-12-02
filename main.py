@@ -1568,8 +1568,14 @@ async def r1_acceptance(observation_id: str | None = None):
         return apply_freshness_gate(snapshot, candidate_refresh)
     async def storage():
         try:
-            return await asyncio.wait_for(asyncio.to_thread(paper_status), timeout=15)
-        except Exception:
-            return {'failure_category':'STORAGE_CHECK_FAILED'}
+            # Same AnyIO worker path as the synchronous paper/status endpoint.
+            from starlette.concurrency import run_in_threadpool
+            return await asyncio.wait_for(run_in_threadpool(paper_status), timeout=30)
+        except TimeoutError:
+            return {'failure_category':'STORAGE_CHECK_TIMEOUT'}
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning('R1 storage check failed: %s', type(exc).__name__)
+            return {'failure_category':'STORAGE_CHECK_FAILED', 'storage_error_type':type(exc).__name__}
     diagnostic, journal = await asyncio.gather(live(), storage())
     return summarize(diagnostic,journal)
