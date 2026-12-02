@@ -1,5 +1,5 @@
 """New-date collection using frozen signal rules; OHLC scenarios only."""
-from datetime import datetime,date,timedelta
+from datetime import datetime,date,timedelta,time
 from urllib.parse import quote
 from strategy_history_r1 import collect, IST
 from strategy_bulk_r1 import opportunities
@@ -9,10 +9,11 @@ from strategy_premium_r1 import quality
 from strategy_risk_r1 import stamp
 from nse_calendar_2026 import session_status
 from supabase_history import digest
-BUILD='R1-20261128-strategy30-active1'
+BUILD='R1-20261128-strategy30-active2'
 SAFE=dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
-async def day_run(day,fetch_candles,fetch):
-    if day<=date(2026,11,23) or day>=datetime.now(IST).date(): return dict(SAFE,status='DATE_BLOCKED')
+async def day_run(day,fetch_candles,fetch,now=None):
+    now=(now or datetime.now(IST)).astimezone(IST)
+    if day<=date(2026,11,23) or day>now.date() or (day==now.date() and now.time()<time(15,45)): return dict(SAFE,status='DATE_BLOCKED')
     if session_status(day)['status']!='NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':return dict(SAFE,status='CALENDAR_EXCLUDED',day=str(day))
     days=[]; d=day
     while len(days)<11:
@@ -23,7 +24,7 @@ async def day_run(day,fetch_candles,fetch):
         p=await fetch_candles(n,d)
         if p.get('instrument_key')!=KEY:raise ValueError('INDEX_KEY_MISMATCH')
         captured[d,n]=p['candles'];return p
-    result=await collect(days,read)
+    result=await collect(days,read,now=now,allow_closed_today=True)
     if result['fetch_failures'] or not result['historical_source_reconciled']:return dict(SAFE,status='INDEX_HISTORY_BLOCKED',failures=result['fetch_failures'])
     events=opportunities([e for e in result['historical_signal_events'] if stamp(e['timestamp']).astimezone(IST).date()==day])
     if not events:return dict(SAFE,status='DAY_COMPLETE',day=str(day),records=[])
@@ -39,6 +40,10 @@ async def day_run(day,fetch_candles,fetch):
     meta=dict(day=str(day),expiry=str(expiry),contract_source=mode,historical_listing_verified=False,holdout_eligible=False)
     bars,q=quality([[r[k] for k in ('timestamp','open','high','low','close')] for r in captured[day,1]],day)
     if not q['full_session']:return dict(SAFE,status='INDEX_QUALITY_BLOCKED')
+    previous=days[1]
+    prior,pq=quality([[r[k] for k in ('timestamp','open','high','low','close')] for r in captured[previous,1]],previous)
+    prior_info={'status':'OK' if pq['full_session'] else 'PRIOR_QUALITY_BLOCKED','day':str(previous),'minutes':len(prior)}
+    if not pq['full_session']: prior=[]
     cache={}; records=[]
     for event in events:
         c=select_contracts(contracts,event['spot'],event['side'],expiry).get('ITM')
@@ -50,6 +55,6 @@ async def day_run(day,fetch_candles,fetch):
             except Exception as exc:return dict(SAFE,**meta,status='PREMIUM_FETCH_BLOCKED',contract=key,error_type=type(exc).__name__)
             cache[key]=(p.get('data') or {}).get('candles',[])
         if not quality(cache[key],day)[1]['full_session']:return dict(SAFE,**meta,status='PREMIUM_QUALITY_BLOCKED',contract=key,quality=quality(cache[key],day)[1])
-        variants,_=experiment(dict(event,expiry=str(expiry)),c,cache[key],bars,dict(fees=50,slippage=1,min_premium=20),[],{'status':'PRIOR_NOT_USED'})
+        variants,_=experiment(dict(event,expiry=str(expiry)),c,cache[key],bars,dict(fees=50,slippage=1,min_premium=20),prior,prior_info)
         records.append(dict(event=event,results=[dict(moneyness='ITM',contract=key,variants=variants)],status='RESEARCH_BATCH',build=SOURCE_BUILD))
-    return dict(SAFE,**meta,status='DAY_COMPLETE',records=records)
+    return dict(SAFE,**meta,status='DAY_COMPLETE',records=records,prior_session=prior_info)

@@ -1,5 +1,5 @@
 """Bounded, explicit historical research batches; no trading side effects."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, time
 from zoneinfo import ZoneInfo
 from mtf_warmup import build_warmup
 from strategy_comparison_r1 import compare
@@ -16,11 +16,11 @@ def full_session(rows, day, interval):
         return all(t.tzinfo is not None for t in stamps) and len(stamps)==len(expected) and set(stamps)==expected
     except (ValueError,TypeError,KeyError): return False
 
-async def collect(days, fetch, now=None):
+async def collect(days, fetch, now=None, allow_closed_today=False):
     now=now or datetime.now(timezone.utc)
     accepted=[]; failures=[]; one=[]; five=[]; fifteen=[]
     for day in sorted(set(days)):
-        if day>=now.astimezone(IST).date() or session_status(day)['status']!='NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':
+        if day>now.astimezone(IST).date() or (day==now.astimezone(IST).date() and not (allow_closed_today and now.astimezone(IST).time()>=time(15,45))) or session_status(day)['status']!='NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':
             failures.append({'date':str(day),'reason':'SESSION_INELIGIBLE'}); continue
         try:
             rows=[]
