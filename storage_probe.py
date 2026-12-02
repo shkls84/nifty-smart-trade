@@ -78,3 +78,15 @@ def logical_restore_drill():
         return restore_drill(data)
     except Exception:
         raise HTTPException(503, 'LOGICAL_RESTORE_DRILL_FAILED') from None
+
+@router.post('/storage-probe/postgres-restore-drill')
+def postgres_restore_drill():
+    from fastapi import HTTPException
+    from storage_recovery import run_drill
+    if not _postgres_configured():
+        raise HTTPException(409, 'POSTGRES_REQUIRED')
+    try:
+        with _LOCK, closing(_connect()) as con:
+            return run_drill(con)
+    except Exception:
+        raise HTTPException(503, 'POSTGRES_RESTORE_DRILL_FAILED') from None
