@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import json
 from r1_evidence_audit import audit
+from r1_validation_batch import audit_batch
 from starlette.concurrency import run_in_threadpool
 from r1_evidence_store import authorized, save, read
 router=APIRouter()
@@ -43,7 +44,8 @@ def reconcile(payload):
         result={'compared':len(common),'mismatches':bad,'missing_reference':len(x.keys()-y.keys()),'missing_primary':len(y.keys()-x.keys()),'matched':bool(common) and x.keys()==y.keys() and bad==0,'broker_provenance_verified':False}
     else: raise ValueError('kind must be candles or fills')
     result['audit']=audit(payload,result)
-    return {'build':'R1-build34-session-audit','kind':kind,'comparison':result,'certified':False,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','persisted':False}
+    result['batch_validation']=audit_batch(payload,result)
+    return {'build':'R1-build35-validation-batch','kind':kind,'comparison':result,'certified':False,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','persisted':False}
 
 @router.post('/api/r1-evidence/compare')
 async def compare(request:Request):
