@@ -101,6 +101,7 @@ def paper_status():
             'quote_validation': 'USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED',
             'storage': 'sqlite_configured_path' if os.getenv('NST_PAPER_DB_PATH') else 'sqlite_local_ephemeral_unless_persistent_disk_configured',
             'durable_storage_verified': False,
+            'restart_persistence_verified': False,
             'database_path_configured': bool(os.getenv('NST_PAPER_DB_PATH')),
             'counts': {r['status']: r['n'] for r in rows}}
 

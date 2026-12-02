@@ -341,6 +341,10 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
         cached = _worker_snapshot() if expiry_date is None else None
         if cached is not None:
             return apply_freshness_gate(cached, candidate_refresh)
+        if expiry_date is None and candidate_refresh.is_open():
+            from upstox import cache_diagnostics
+            remaining = cache_diagnostics()['cooldown_remaining_seconds']
+            return {'research_only':True,'automatic_trading':False,'decision':'NO_TRADE','signal_ready':False,'observation_id':None,'failure_category':'UPSTREAM_COOLDOWN' if remaining else 'WORKER_EVIDENCE_PENDING','retry_after_seconds':remaining or None,'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE']}
         try:
             result = await _manual_signal_diagnostics(expiry_date, select_contract=False)
             return apply_freshness_gate(result, candidate_refresh)
@@ -1540,7 +1544,7 @@ def r1_consolidated_browser():
     return HTMLResponse(Path(__file__).with_name('r1_consolidated.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"})
 
 @app.get('/api/r1-acceptance')
-async def r1_acceptance():
+async def r1_acceptance(observation_id: str | None = None):
     from r1_acceptance import summarize
     from paper_tracker import paper_status
     async def live():
@@ -1557,6 +1561,8 @@ async def r1_acceptance():
             worker = candidate_refresh.snapshot()
             evidence = worker.get('last_error_evidence') if worker.get('status') == 'refresh_failed' else None
             return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'WORKER_EVIDENCE_PENDING', **(evidence or {})}
+        if observation_id is not None and snapshot.get('observation_id') != observation_id:
+            return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'OBSERVATION_CHANGED'}
         return apply_freshness_gate(snapshot, candidate_refresh)
     async def storage():
         try:

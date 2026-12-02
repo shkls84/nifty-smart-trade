@@ -5,6 +5,8 @@ from strategy26_r1 import index_context, IST
 
 def observe(mtf, side, now):
     safe=dict(research_only=True,decision='NO_TRADE',signal_ready=False,filter_passed=False)
+    if side is None:
+        return dict(safe,status='INDEX_FILTER_NOT_APPLICABLE',reason='NO_DIRECTIONAL_CANDIDATE')
     try:
         if now.tzinfo is None or side not in ('CE','PE'): raise ValueError()
         now=now.astimezone(IST); cutoff=now.replace(second=0,microsecond=0)
