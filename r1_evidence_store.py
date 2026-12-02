@@ -36,4 +36,5 @@ def read(digest):
         row=con.execute('SELECT payload,report FROM nst_r1_evidence WHERE id=%s',(digest,)).fetchone()
     if not row: return None
     if hashlib.sha256(row[0].encode()).hexdigest()!=digest: raise ValueError('integrity failure')
-    return {'evidence_id':digest,'comparison_report':json.loads(row[1]),'payload_integrity_verified':True,'persisted':True,'certified':False}
+    report=json.loads(row[1]); report.update(persisted=True,evidence_id=digest)
+    return {'evidence_id':digest,'comparison_report':report,'payload_integrity_verified':True,'persisted':True,'certified':False}
