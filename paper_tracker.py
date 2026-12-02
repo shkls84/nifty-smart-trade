@@ -1,5 +1,6 @@
 """Research-only, manually supplied paper trade journal. No broker order methods."""
 import os
+import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -22,7 +23,39 @@ def _db_path():
     return os.getenv('NST_PAPER_DB_PATH', str(Path(__file__).with_name('nst_paper.sqlite3')))
 
 
+def _postgres_configured():
+    return bool(os.getenv('NST_PAPER_DATABASE_URL'))
+
+
+def _storage_evidence():
+    if _postgres_configured():
+        return {'dedicated_disk_mount_observed': False, 'restart_persistence_verified': False,
+                'storage_mount_type': None, 'postgres_configured': True}
+
+    # A configured path alone does not establish persistence. Check the actual mount.
+    configured = bool(os.getenv('NST_PAPER_DB_PATH'))
+    path = Path(_db_path()).resolve()
+    mount = None
+    try:
+        for line in Path('/proc/self/mountinfo').read_text().splitlines():
+            fields = line.split(' - ', 1)
+            left, right = fields[0].split(), fields[1].split()
+            target = Path(re.sub(r'\\([0-7]{3})', lambda m: chr(int(m.group(1), 8)), left[4]))
+            if target == path or target in path.parents:
+                if mount is None or len(target.parts) > len(mount[0].parts):
+                    mount = (target, right[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    dedicated = bool(configured and mount and mount[0] != Path('/') and mount[1] not in {'tmpfs','ramfs','overlay'})
+    return {'dedicated_disk_mount_observed': dedicated,
+            'restart_persistence_verified': False,
+            'storage_mount_type': mount[1] if mount else None}
+
+
 def _connect():
+    if _postgres_configured():
+        from postgres_storage import connect
+        return connect(os.environ['NST_PAPER_DATABASE_URL'])
     db = Path(_db_path())
     db.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(str(db), timeout=10)
@@ -96,13 +129,18 @@ class PaperMark(BaseModel):
 def paper_status():
     with _LOCK, closing(_connect()) as con, con:
         rows = con.execute('SELECT status, COUNT(*) n FROM paper_trades GROUP BY status').fetchall()
+        from storage_probe import _read_status
+        probe = _read_status(con)
+    evidence = _storage_evidence()
+    evidence['restart_persistence_verified'] = probe['sqlite_restart_readback_verified']
+    evidence['probe_armed'] = probe['probe_armed']
     return {'mode': 'manual_paper_journal', 'research_only': True,
             'automatic_trading': False, 'signal_enabled': False,
             'quote_validation': 'USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED',
-            'storage': 'sqlite_configured_path' if os.getenv('NST_PAPER_DB_PATH') else 'sqlite_local_ephemeral_unless_persistent_disk_configured',
+            'storage': 'supabase_postgresql' if _postgres_configured() else 'sqlite_configured_path' if os.getenv('NST_PAPER_DB_PATH') else 'sqlite_local_ephemeral_unless_persistent_disk_configured',
             'durable_storage_verified': False,
-            'restart_persistence_verified': False,
-            'database_path_configured': bool(os.getenv('NST_PAPER_DB_PATH')),
+            **evidence,
+            'database_path_configured': bool(os.getenv('NST_PAPER_DB_PATH')) or _postgres_configured(),
             'counts': {r['status']: r['n'] for r in rows}}
 
 

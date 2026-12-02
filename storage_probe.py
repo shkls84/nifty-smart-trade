@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import APIRouter
-from paper_tracker import _LOCK, _connect, _db_path
+from paper_tracker import _LOCK, _connect, _db_path, _postgres_configured
 
 router = APIRouter(prefix='/api/paper', tags=['paper-research'])
 _BOOT_ID = str(uuid4())
@@ -21,15 +21,16 @@ def _ensure_probe(con):
 def _read_status(con):
     _ensure_probe(con)
     row = con.execute('SELECT boot_id, armed_at FROM storage_restart_probe WHERE id=1').fetchone()
-    configured = bool(os.getenv('NST_PAPER_DB_PATH'))
+    configured = bool(os.getenv('NST_PAPER_DB_PATH')) or _postgres_configured()
     survives_restart = bool(row and row['boot_id'] != _BOOT_ID)
     return {
         'probe_armed': bool(row),
         'armed_at': row['armed_at'] if row else None,
         'different_process_boot_observed': survives_restart,
         'database_path_configured': configured,
-        'database_path': str(Path(_db_path()).resolve()),
+        'database_path': None if _postgres_configured() else str(Path(_db_path()).resolve()),
         'sqlite_restart_readback_verified': survives_restart,
+        'storage_backend': 'postgresql' if _postgres_configured() else 'sqlite',
         'storage_durable': False,
         'storage_durability_note': (
             'A different application process read the prior probe; verify Render persistent disk mount and backup policy independently.'
