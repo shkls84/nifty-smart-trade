@@ -29,6 +29,8 @@ from storage_probe import router as storage_probe_router
 app.include_router(storage_probe_router)
 app.include_router(paper_quote_router)
 app.include_router(paper_observation_router)
+from r1_evidence_import import router as evidence_import_router
+app.include_router(evidence_import_router)
 
 @app.on_event('startup')
 async def on_startup():
