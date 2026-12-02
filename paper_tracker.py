@@ -132,8 +132,10 @@ def paper_status():
         from storage_probe import _read_status
         probe = _read_status(con)
     evidence = _storage_evidence()
-    evidence['restart_persistence_verified'] = probe['sqlite_restart_readback_verified']
+    evidence['restart_persistence_verified'] = probe['restart_persistence_verified']
     evidence['probe_armed'] = probe['probe_armed']
+    evidence['postgres_restart_readback_verified'] = probe['postgres_restart_readback_verified']
+    evidence['backup_restore_verified'] = probe['backup_restore_verified']
     return {'mode': 'manual_paper_journal', 'research_only': True,
             'automatic_trading': False, 'signal_enabled': False,
             'quote_validation': 'USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED',

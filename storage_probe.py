@@ -1,4 +1,4 @@
-"""Conservative SQLite restart-persistence diagnostic; never enables trading."""
+"""Conservative database restart-persistence diagnostic; never enables trading."""
 import os
 from contextlib import closing
 from pathlib import Path
@@ -29,11 +29,14 @@ def _read_status(con):
         'different_process_boot_observed': survives_restart,
         'database_path_configured': configured,
         'database_path': None if _postgres_configured() else str(Path(_db_path()).resolve()),
-        'sqlite_restart_readback_verified': survives_restart,
+        'restart_persistence_verified': survives_restart,
+        'postgres_restart_readback_verified': survives_restart and _postgres_configured(),
+        'sqlite_restart_readback_verified': survives_restart and not _postgres_configured(),
+        'backup_restore_verified': False,
         'storage_backend': 'postgresql' if _postgres_configured() else 'sqlite',
         'storage_durable': False,
         'storage_durability_note': (
-            'A different application process read the prior probe; verify Render persistent disk mount and backup policy independently.'
+            ('PostgreSQL restart readback verified; backup and restore remain unverified.' if _postgres_configured() else 'SQLite restart readback verified; persistent mount and backup policy require independent verification.')
             if survives_restart else
             'Arm the probe, restart/redeploy the service, then check status. A configured path alone does not prove durability.'
         ),
