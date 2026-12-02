@@ -1,5 +1,6 @@
 """Read-only consolidated evidence; no certification from self-reported data."""
 from copy import deepcopy
+from r1_reconciliation import live_gates
 ARCHIVE = {'archive_sha256': 'dfd933530d6b1c70c0e5429e47043b2a6dd47860d124bb6e84c6d7160d61da3b',
  'build': 'R1-20261129-coverage1',
  'capture_count': 102,
@@ -30,7 +31,8 @@ def evidence(d,j):
     archive = deepcopy(ARCHIVE)
     f=d.get('frozen_trigger_observation') or {}
     q=d.get('quote_diagnostics') or {}
-    return {'build':'R1-build29.1-evidence-fix','historical_archive':archive,
+    return {'build':'R1-build30-reconciliation','historical_archive':archive,
         'external_execution':{'verified':False,'required':'Independent broker fill and order reconciliation; no real order required for diagnostics','paper_journal_available':j.get('mode')=='manual_paper_journal'},
-        'live':{'verified':False,'observation_id':d.get('observation_id'),'failure_category':d.get('failure_category'),'candle_freshness':d.get('candle_freshness'),'anchor_match':f.get('anchor_match_observed') is True,'contract_minute_match':f.get('contract_and_minute_match') is True,'quote_reasons':q.get('reasons',[]),'daily_limit':f.get('daily_limit'),'blockers':sorted(set((d.get('blockers') or [])+(f.get('blockers') or [])))},
+        'validation_modules':{'candle_comparison':'available','broker_fill_comparison':'available','independent_inputs_received':False},
+        'live':{'verified':False,'gate_observations':live_gates(d),'observation_id':d.get('observation_id'),'failure_category':d.get('failure_category'),'candle_freshness':d.get('candle_freshness'),'anchor_match':f.get('anchor_match_observed') is True,'contract_minute_match':f.get('contract_and_minute_match') is True,'quote_reasons':q.get('reasons',[]),'daily_limit':f.get('daily_limit'),'blockers':sorted(set((d.get('blockers') or [])+(f.get('blockers') or [])))},
         'research_only':True,'automatic_trading':False}
