@@ -388,6 +388,13 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
         result.update(candidate_side=None, strike=None, indicative_scenario=None, quote_diagnostics=None, frozen_policy_observation=None)
     from r1_live_context import observe, anchors
     observation_time = datetime.now(timezone.utc)
+    # Use the actual closed index snapshot, not the later network completion minute.
+    from datetime import timedelta
+    closed_rows = mtf.get('timeframes', {}).get('1', {}).get('candles', [])
+    if closed_rows:
+        closed_at = datetime.fromisoformat(closed_rows[-1]['timestamp'].replace('Z', '+00:00')) + timedelta(minutes=1)
+        if timedelta(0) <= observation_time - closed_at < timedelta(minutes=2):
+            observation_time = closed_at
     result['index_filter_observation'] = observe(mtf, result.get('candidate_side'), observation_time)
     try:
         result['event_anchor_candidates'] = anchors(mtf, result.get('candidate_side'), observation_time)
@@ -416,6 +423,8 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
                         result['candidate_side'], result['parameters']['observed_ask'], observation_time, result['event_anchor_candidates']), timeout=5)
                 except Exception as exc:
                     result['premium_preview_error'] = type(exc).__name__
+                    if isinstance(exc, ValueError) and str(exc) in {'INVALID_CONTRACT_KEY','INVALID_BAR_TIME','INSUFFICIENT_PREMIUM_HISTORY','PREMIUM_HISTORY_GAP','INVALID_OHLC','STALE_PREMIUM_HISTORY','zero volatility','invalid inputs or insufficient history'}:
+                        result['premium_preview_error_code'] = str(exc)
         except Exception as exc:
             if select_contract:
                 option_subscription.select(None)

@@ -19,12 +19,12 @@ def observe(mtf, side, now):
             v=tuple(row[k] for k in ('open','high','low','close'))
             if not all(type(x) in (float,int) and isfinite(x) and x>0 for x in v) or not v[2]<=min(v[0],v[3])<=max(v[0],v[3])<=v[1]: raise ValueError()
             bars.append((t,v))
-        if [t for t,_ in bars]!=[start+timedelta(minutes=i) for i in range(int((cutoff-start).total_seconds()/60))]: raise ValueError()
+        if [t for t,_ in bars]!=[start+timedelta(minutes=i) for i in range(int((cutoff-start).total_seconds()/60))]: raise ValueError('INDEX_MINUTE_GAP')
         ctx=index_context(bars,cutoff,side)
         passed=bool(ctx.get('aligned') and ctx.get('trending') and (side=='PE' or ctx.get('breakout')) and cutoff.hour*60+cutoff.minute>=645)
         return dict(safe,context=ctx,filter_passed=passed,status='INDEX_FILTER_ONLY',as_of=cutoff.isoformat())
-    except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
-        return dict(safe,status='INDEX_CONTEXT_UNAVAILABLE')
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError) as exc:
+        return dict(safe,status='INDEX_CONTEXT_UNAVAILABLE',error_code=str(exc) if str(exc)=='INDEX_MINUTE_GAP' else type(exc).__name__)
 
 def anchors(mtf, side, now):
     from strategy_comparison_r1 import event_at
