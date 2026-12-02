@@ -23,7 +23,15 @@ def _read_status(con):
     row = con.execute('SELECT boot_id, armed_at FROM storage_restart_probe WHERE id=1').fetchone()
     configured = bool(os.getenv('NST_PAPER_DB_PATH')) or _postgres_configured()
     survives_restart = bool(row and row['boot_id'] != _BOOT_ID)
+    recovery = None
+    if _postgres_configured():
+        from phone_recovery import evidence
+        recovery = evidence(con)
+    verified = bool(recovery and survives_restart and _postgres_configured())
     return {
+        'external_file_roundtrip_verified': bool(recovery),
+        'recovery_evidence': recovery,
+        'independent_disaster_recovery_verified': False,
         'probe_armed': bool(row),
         'armed_at': row['armed_at'] if row else None,
         'different_process_boot_observed': survives_restart,
@@ -32,11 +40,11 @@ def _read_status(con):
         'restart_persistence_verified': survives_restart,
         'postgres_restart_readback_verified': survives_restart and _postgres_configured(),
         'sqlite_restart_readback_verified': survives_restart and not _postgres_configured(),
-        'backup_restore_verified': False,
+        'backup_restore_verified': bool(recovery),
         'storage_backend': 'postgresql' if _postgres_configured() else 'sqlite',
-        'storage_durable': False,
+        'storage_durable': verified,
         'storage_durability_note': (
-            ('PostgreSQL restart readback verified; backup and restore remain unverified.' if _postgres_configured() else 'SQLite restart readback verified; persistent mount and backup policy require independent verification.')
+            (('PostgreSQL restart and external file temporary restore verified; independent disaster recovery not verified.' if verified else 'PostgreSQL restart readback verified; backup and restore remain unverified.') if _postgres_configured() else 'SQLite restart readback verified; persistent mount and backup policy require independent verification.')
             if survives_restart else
             'Arm the probe, restart/redeploy the service, then check status. A configured path alone does not prove durability.'
         ),
@@ -90,3 +98,6 @@ def postgres_restore_drill():
             return run_drill(con)
     except Exception:
         raise HTTPException(503, 'POSTGRES_RESTORE_DRILL_FAILED') from None
+
+from phone_recovery import register
+register(router)

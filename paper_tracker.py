@@ -140,7 +140,7 @@ def paper_status():
             'automatic_trading': False, 'signal_enabled': False,
             'quote_validation': 'USER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED',
             'storage': 'supabase_postgresql' if _postgres_configured() else 'sqlite_configured_path' if os.getenv('NST_PAPER_DB_PATH') else 'sqlite_local_ephemeral_unless_persistent_disk_configured',
-            'durable_storage_verified': False,
+            'durable_storage_verified': probe['storage_durable'],
             **evidence,
             'database_path_configured': bool(os.getenv('NST_PAPER_DB_PATH')) or _postgres_configured(),
             'counts': {r['status']: r['n'] for r in rows}}
