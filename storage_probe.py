@@ -1,5 +1,6 @@
 """Conservative SQLite restart-persistence diagnostic; never enables trading."""
 import os
+from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 from datetime import datetime, timezone
@@ -43,7 +44,7 @@ def _read_status(con):
 @router.post('/storage-probe/arm')
 def arm_storage_probe():
     """Explicit diagnostic write. Never creates a paper trade or enables signals."""
-    with _LOCK, _connect() as con:
+    with _LOCK, closing(_connect()) as con, con:
         _ensure_probe(con)
         con.execute('''INSERT INTO storage_restart_probe(id,boot_id,armed_at)
             VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -55,5 +56,5 @@ def arm_storage_probe():
 
 @router.get('/storage-probe/status')
 def storage_probe_status():
-    with _LOCK, _connect() as con:
+    with _LOCK, closing(_connect()) as con, con:
         return _read_status(con)

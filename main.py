@@ -25,6 +25,8 @@ app.include_router(tick_candle_router)
 app.include_router(early_router)
 app.include_router(quality_router)
 app.include_router(paper_router)
+from storage_probe import router as storage_probe_router
+app.include_router(storage_probe_router)
 app.include_router(paper_quote_router)
 app.include_router(paper_observation_router)
 
