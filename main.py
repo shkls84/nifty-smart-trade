@@ -338,6 +338,9 @@ async def trend_decision_diagnostics_r1():
 @app.get('/api/manual-signal-diagnostics')
 async def manual_signal_diagnostics(expiry_date: date | None = None):
     async with _candidate_lock:
+        cached = _worker_snapshot() if expiry_date is None else None
+        if cached is not None:
+            return apply_freshness_gate(cached, candidate_refresh)
         try:
             result = await _manual_signal_diagnostics(expiry_date, select_contract=False)
             return apply_freshness_gate(result, candidate_refresh)
@@ -349,12 +352,22 @@ async def manual_signal_diagnostics(expiry_date: date | None = None):
 _latest_worker_diagnostic = None
 _latest_worker_at = None
 
+def _worker_snapshot():
+    import time
+    from copy import deepcopy
+    if (candidate_refresh.is_open() and _latest_worker_diagnostic is not None
+            and _latest_worker_at is not None and 0 <= time.monotonic()-_latest_worker_at < 120):
+        return deepcopy(_latest_worker_diagnostic)
+    return None
+
 async def _scheduled_candidate_observation():
     global _latest_worker_diagnostic, _latest_worker_at
     from option_subscription import option_subscription
     async with _candidate_lock:
         try:
             result = await _manual_signal_diagnostics()
+            from uuid import uuid4
+            result['observation_id'] = uuid4().hex
             _latest_worker_diagnostic = result
             _latest_worker_at = __import__("time").monotonic()
             return result
@@ -420,7 +433,7 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
                 from r1_live_premium import collect
                 try:
                     result['premium_preview'] = await asyncio.wait_for(collect(get_json, contract_key,
-                        result['candidate_side'], result['parameters']['observed_ask'], observation_time, result['event_anchor_candidates']), timeout=5)
+                        result['candidate_side'], result['parameters']['observed_ask'], observation_time, result['event_anchor_candidates']), timeout=30)
                 except Exception as exc:
                     result['premium_preview_error'] = type(exc).__name__
                     if isinstance(exc, ValueError) and str(exc) in {'INVALID_CONTRACT_KEY','INVALID_BAR_TIME','INSUFFICIENT_PREMIUM_HISTORY','PREMIUM_HISTORY_GAP','INVALID_OHLC','STALE_PREMIUM_HISTORY','zero volatility','invalid inputs or insufficient history'}:
@@ -1539,11 +1552,12 @@ async def r1_acceptance():
             return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'UPSTREAM_COOLDOWN', 'http_status':503, 'retry_after_seconds':remaining}
         if not candidate_refresh.is_open():
             return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'MARKET_CLOSED'}
-        if _latest_worker_diagnostic is None or _latest_worker_at is None or not 0 <= time.monotonic()-_latest_worker_at < 120:
+        snapshot = _worker_snapshot()
+        if snapshot is None:
             worker = candidate_refresh.snapshot()
             evidence = worker.get('last_error_evidence') if worker.get('status') == 'refresh_failed' else None
             return {'blockers':['LIVE_DIAGNOSTICS_UNAVAILABLE'], 'failure_category':'WORKER_EVIDENCE_PENDING', **(evidence or {})}
-        return apply_freshness_gate(_latest_worker_diagnostic, candidate_refresh)
+        return apply_freshness_gate(snapshot, candidate_refresh)
     async def storage():
         try:
             return await asyncio.wait_for(asyncio.to_thread(paper_status), timeout=15)
