@@ -400,6 +400,8 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
     chain = await option_chain(expiry_date)
     result = assess(mtf, chain.get('data'), expiry_date)
     result['version'] = app.version
+    from strategy41_r1 import chain_evidence
+    result['strategy41_chain'] = chain_evidence(chain.get('data'), result.get('candidate_side'), result.get('strike'), expiry_date)
     from readiness_r1 import BUILD, candle_freshness
     freshness = candle_freshness(mtf)
     result['readiness_build'] = BUILD
@@ -434,6 +436,7 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
                 {'instrument_key': os.getenv('NIFTY_INSTRUMENT_KEY', KEY)})
             contract_key = resolve_contract(contracts.get('data'), expiry=expiry_date,
                 strike=result['strike'], side=result['candidate_side'])
+            result['strategy41_resolved_key'] = contract_key
             if select_contract:
                 option_subscription.select(contract_key)
             result['premium_preview'] = None
@@ -1616,3 +1619,19 @@ async def strategy40_report():
         result['shadow_candidate'] = None
         result['blockers'].append('LIVE_QUOTE_GATE_BLOCKED')
     return result
+
+@app.get('/api/strategy41-version')
+async def strategy41_version():
+    from strategy41_r1 import BUILD
+    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
+
+@app.get('/api/strategy41-report')
+async def strategy41_report():
+    from strategy41_r1 import BUILD, observe
+    snapshot = _worker_snapshot()
+    if not candidate_refresh.is_open():
+        return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False,shadow_candidate=None,status='MARKET_CLOSED')
+    if snapshot is None:
+        return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False,shadow_candidate=None,status='WORKER_EVIDENCE_PENDING')
+    gated = apply_freshness_gate(snapshot, candidate_refresh)
+    return observe(gated)
