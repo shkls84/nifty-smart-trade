@@ -9,7 +9,9 @@ from strategy_premium_r1 import quality
 from strategy_risk_r1 import stamp
 from nse_calendar_2026 import session_status
 from supabase_history import digest
-BUILD='R1-20261128-strategy30-active2'
+from strategy37_r1 import signals
+from strategy_mapping_r1 import evaluate
+BUILD='R1-build37-alternative-research'
 SAFE=dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
 async def day_run(day,fetch_candles,fetch,now=None):
     now=(now or datetime.now(IST)).astimezone(IST)
@@ -27,6 +29,9 @@ async def day_run(day,fetch_candles,fetch,now=None):
     result=await collect(days,read,now=now,allow_closed_today=True)
     if result['fetch_failures'] or not result['historical_source_reconciled']:return dict(SAFE,status='INDEX_HISTORY_BLOCKED',failures=result['fetch_failures'])
     events=opportunities([e for e in result['historical_signal_events'] if stamp(e['timestamp']).astimezone(IST).date()==day])
+    index_rows, iq=quality([[r[k] for k in ('timestamp','open','high','low','close')] for r in captured[day,1]],day)
+    if not iq['full_session']:return dict(SAFE,status='INDEX_QUALITY_BLOCKED')
+    events=events+signals(index_rows)
     if not events:return dict(SAFE,status='DAY_COMPLETE',day=str(day),records=[])
     expiries=await fetch('/v2/expired-instruments/expiries',{'instrument_key':KEY})
     expired=sorted(date.fromisoformat(x) for x in expiries.get('data',[]) if date.fromisoformat(x)>=day)
@@ -55,6 +60,10 @@ async def day_run(day,fetch_candles,fetch,now=None):
             except Exception as exc:return dict(SAFE,**meta,status='PREMIUM_FETCH_BLOCKED',contract=key,error_type=type(exc).__name__)
             cache[key]=(p.get('data') or {}).get('candles',[])
         if not quality(cache[key],day)[1]['full_session']:return dict(SAFE,**meta,status='PREMIUM_QUALITY_BLOCKED',contract=key,quality=quality(cache[key],day)[1])
-        variants,_=experiment(dict(event,expiry=str(expiry)),c,cache[key],bars,dict(fees=50,slippage=1,min_premium=20),prior,prior_info)
+        if event.get('research_candidate'):
+            stop=7 if event['side']=='CE' else 8
+            variants={'alternative_fixed':evaluate(dict(event,expiry=str(expiry)),c,cache[key],fees=50,slippage=1,min_premium=20,minimum=stop,maximum=stop)}
+        else:
+            variants,_=experiment(dict(event,expiry=str(expiry)),c,cache[key],bars,dict(fees=50,slippage=1,min_premium=20),prior,prior_info)
         records.append(dict(event=event,results=[dict(moneyness='ITM',contract=key,variants=variants)],status='RESEARCH_BATCH',build=SOURCE_BUILD))
     return dict(SAFE,**meta,status='DAY_COMPLETE',records=records,prior_session=prior_info)
