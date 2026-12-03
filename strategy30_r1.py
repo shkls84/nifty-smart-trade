@@ -11,11 +11,18 @@ from nse_calendar_2026 import session_status
 from supabase_history import digest
 from strategy37_r1 import signals
 from strategy_mapping_r1 import evaluate
-BUILD='R1-build37-alternative-research'
+BUILD='R1-build38-historical-range'
 SAFE=dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
+MIN_RESEARCH_DATE=date(2026,7,21)
+TRAINING_END=date(2026,11,23)
+def research_partition(day):
+    return "DEVELOPMENT_REUSED" if day<=TRAINING_END else "POST_TRAINING_RESEARCH"
+def date_allowed(day,now):
+    now=now.astimezone(IST)
+    return MIN_RESEARCH_DATE<=day<=now.date() and (day!=now.date() or now.time()>=time(15,45))
 async def day_run(day,fetch_candles,fetch,now=None):
     now=(now or datetime.now(IST)).astimezone(IST)
-    if day<=date(2026,11,23) or day>now.date() or (day==now.date() and now.time()<time(15,45)): return dict(SAFE,status='DATE_BLOCKED')
+    if not date_allowed(day,now): return dict(SAFE,status='DATE_BLOCKED')
     if session_status(day)['status']!='NOT_LISTED_AS_HOLIDAY_SESSION_UNVERIFIED':return dict(SAFE,status='CALENDAR_EXCLUDED',day=str(day))
     days=[]; d=day
     while len(days)<11:

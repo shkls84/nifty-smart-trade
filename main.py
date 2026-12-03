@@ -1322,7 +1322,7 @@ async def strategy29_browser():
 @app.get('/api/strategy30-version')
 async def strategy30_version():
     from strategy30_r1 import BUILD
-    return {'build':BUILD,'expected_build':'R1-20261128-strategy30-active1'}
+    return {'build':BUILD,'expected_build':'R1-build38-historical-range'}
 
 @app.get('/api/strategy30-day')
 async def strategy30_day(day:date,x_nst_bulk_token:str=Header(default='')):
@@ -1339,7 +1339,7 @@ async def strategy30_browser():
 
 @app.get('/api/strategy31-version')
 async def strategy31_version():
-    return {'build':'R1-20261128-strategy31-bulk4'}
+    return {'build':'R1-build38-bulk5'}
 
 @app.get('/api/strategy31-day')
 async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
@@ -1348,7 +1348,8 @@ async def strategy31_day(day:date,x_nst_bulk_token:str=Header(default='')):
         result=await asyncio.wait_for(strategy30_day(day,x_nst_bulk_token),timeout=75)
     except asyncio.TimeoutError:
         result={"status":"RETRY_REQUIRED","error_type":"COLLECTION_TIMEOUT","research_only":True,"automatic_trading":False}
-    return dict(result,source_build=result.get('build'),build='R1-20261128-strategy31-bulk4',holdout_eligible=False)
+    from strategy30_r1 import research_partition
+    return dict(result,source_build=result.get('build'),build='R1-build38-bulk5',holdout_eligible=False,research_partition=research_partition(day))
 
 @app.get('/strategy31-backtesting',response_class=HTMLResponse)
 async def strategy31_browser():
@@ -1361,7 +1362,7 @@ import uuid as _s31_uuid
 from datetime import timedelta as _s31_delta
 _s31_jobs = {}
 _s31_tasks = set()
-_s31_build = 'R1-20261128-strategy31-bulk4'
+_s31_build = 'R1-build38-bulk5'
 
 def _s31_auth(token):
     import hmac
@@ -1397,7 +1398,9 @@ def _s31_launch(job,token):
 @app.post('/api/strategy31-job')
 async def strategy31_job(start:date,end:date,x_nst_bulk_token:str=Header(default='')):
     if not _s31_auth(x_nst_bulk_token): return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
-    if start<date(2026,11,24) or not 0<=(end-start).days<=13: return JSONResponse({'status':'INVALID_RANGE'},status_code=400)
+    from strategy30_r1 import date_allowed, MIN_RESEARCH_DATE, IST
+    now=datetime.now(IST)
+    if not (date_allowed(start,now) and date_allowed(end,now) and 0<=(end-start).days<=13): return JSONResponse({'status':'INVALID_RANGE','earliest':str(MIN_RESEARCH_DATE),'max_calendar_days':14,'latest_closed_date':str(now.date() if date_allowed(now.date(),now) else now.date()-_s31_delta(days=1))},status_code=400)
     for existing in _s31_jobs.values():
         if existing['state']=='RUNNING':
             return {'status':'JOB_ALREADY_RUNNING','job_id':existing['job_id'],'build':_s31_build}
