@@ -409,6 +409,8 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
     freshness = candle_freshness(mtf)
     result['readiness_build'] = BUILD
     result['candle_freshness'] = freshness
+    from strategy48_r1 import coverage
+    result['strategy48_coverage'] = coverage(mtf, datetime.now(timezone.utc))
     result['blockers'] = list(dict.fromkeys([*result['blockers'], *freshness['blockers']]))
     if not freshness['gate_passed']:
         result.update(candidate_side=None, strike=None, indicative_scenario=None, quote_diagnostics=None, frozen_policy_observation=None)
@@ -1659,3 +1661,17 @@ async def strategy46_version():
 async def strategy46_report():
     result = await strategy45_report()
     return dict(result, build='R1-build46-unified-dashboard', execution_limit_verified=False)
+
+@app.get('/api/strategy48-version')
+async def strategy48_version():
+    from strategy48_r1 import BUILD
+    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
+
+@app.get('/api/strategy48-report')
+async def strategy48_report():
+    from strategy48_r1 import report
+    from strategy45_r1 import report as prior
+    opened = candidate_refresh.is_open()
+    snapshot = _worker_snapshot() if opened else None
+    gated = apply_freshness_gate(snapshot, candidate_refresh) if snapshot is not None else None
+    return report(prior(gated, opened), gated)
