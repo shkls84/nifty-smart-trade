@@ -1592,5 +1592,5 @@ async def strategy39_version():
 
 @app.get('/api/strategy39-report')
 async def strategy39_report():
-    import json
-    return json.loads(Path(__file__).with_name('strategy39_evidence.json').read_text(encoding='utf-8'))
+    from strategy39_r1 import stored_report
+    return stored_report()
