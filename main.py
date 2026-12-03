@@ -1584,3 +1584,13 @@ async def r1_acceptance(observation_id: str | None = None):
             return {'failure_category':'STORAGE_CHECK_FAILED', 'storage_error_type':type(exc).__name__}
     diagnostic, journal = await asyncio.gather(live(), storage())
     return summarize(diagnostic,journal)
+
+@app.get('/api/strategy39-version')
+async def strategy39_version():
+    from strategy39_r1 import BUILD
+    return {'build':BUILD,'research_only':True,'automatic_trading':False,'decision':'NO_TRADE'}
+
+@app.get('/api/strategy39-report')
+async def strategy39_report():
+    import json
+    return json.loads(Path(__file__).with_name('strategy39_evidence.json').read_text(encoding='utf-8'))
