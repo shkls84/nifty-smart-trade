@@ -71,7 +71,9 @@ def recent_completed_sessions(today=None, count=4):
 
 @app.get('/', response_class=HTMLResponse)
 def home():
-    return Path(__file__).with_name('dashboard.html').read_text(encoding='utf-8')
+    html = Path(__file__).with_name('dashboard.html').read_text(encoding='utf-8')
+    panel = Path(__file__).with_name('strategy45_panel.html').read_text(encoding='utf-8')
+    return html.replace('</header>', '</header>'+panel, 1) if '</header>' in html else html.replace('</body>', panel+'</body>', 1)
 
 @app.get('/health')
 def health():
@@ -1635,3 +1637,15 @@ async def strategy41_report():
         return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False,shadow_candidate=None,status='WORKER_EVIDENCE_PENDING')
     gated = apply_freshness_gate(snapshot, candidate_refresh)
     return observe(gated)
+
+@app.get('/api/strategy45-version')
+async def strategy45_version():
+    from strategy45_r1 import BUILD
+    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
+
+@app.get('/api/strategy45-report')
+async def strategy45_report():
+    from strategy45_r1 import report
+    opened = candidate_refresh.is_open()
+    snapshot = _worker_snapshot() if opened else None
+    return report(apply_freshness_gate(snapshot, candidate_refresh) if snapshot is not None else None, opened)

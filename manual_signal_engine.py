@@ -68,12 +68,13 @@ def assess(mtf, option_rows, expiry, now=None):
                 if result['frozen_policy_observation']['strike'] is None:
                     blockers.append('FROZEN_ITM_STRIKE_MISSING')
                 blockers.extend(result['frozen_policy_observation']['blockers'])
-                closest_distance = min(abs(r['strike_price'] - spot) for r in valid)
-                closest = [r for r in valid if abs(r['strike_price'] - spot) == closest_distance]
-                selected = [r for r in valid if r['strike_price'] == result['frozen_policy_observation']['strike']]
-                if len(closest) != 1:
-                    blockers.append('ATM_STRIKE_NOT_UNIQUE')
-                elif len(selected) != 1:
+                from strategy45_r1 import eligible_rows
+                eligible = eligible_rows(option_rows, result['candidate_side'])
+                selected = [r for r in eligible if r['strike_price'] == result['frozen_policy_observation']['strike']]
+                if len(selected) != 1:
+                    blockers.append('FROZEN_STRIKE_UNAVAILABLE_RESEARCH_FALLBACK')
+                    selected = eligible[:1]
+                if len(selected) != 1:
                     blockers.append('ITM_STRIKE_NOT_UNIQUE_OR_MISSING')
                 else:
                     row = selected[0]
