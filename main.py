@@ -457,6 +457,8 @@ async def _manual_signal_diagnostics(expiry_date: date | None = None, *, select_
     result['frozen_trigger_observation'] = combine(result)
     from r1_daily_limit import journal_observation
     result['frozen_trigger_observation']['daily_limit'] = journal_observation(observation_time)
+    from strategy40_r1 import observe as observe40
+    result['strategy40_shadow'] = observe40(result)
     return result
 
 import asyncio
@@ -1594,3 +1596,23 @@ async def strategy39_version():
 async def strategy39_report():
     from strategy39_r1 import stored_report
     return stored_report()
+
+@app.get('/api/strategy40-version')
+async def strategy40_version():
+    from strategy40_r1 import BUILD
+    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
+
+@app.get('/api/strategy40-report')
+async def strategy40_report():
+    from strategy40_r1 import BUILD, observe
+    snapshot = _worker_snapshot()
+    if snapshot is None:
+        return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False,shadow_candidate=None,status='WORKER_EVIDENCE_PENDING' if candidate_refresh.is_open() else 'MARKET_CLOSED')
+    gated = apply_freshness_gate(snapshot, candidate_refresh)
+    result = observe(gated)
+    result['observation_id'] = gated.get('observation_id')
+    result['candidate_freshness'] = gated.get('candidate_freshness')
+    if not (gated.get('candidate_freshness') or {}).get('gate_passed'):
+        result['shadow_candidate'] = None
+        result['blockers'].append('LIVE_QUOTE_GATE_BLOCKED')
+    return result
