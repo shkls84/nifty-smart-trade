@@ -73,7 +73,8 @@ def recent_completed_sessions(today=None, count=4):
 def home():
     html = Path(__file__).with_name('dashboard.html').read_text(encoding='utf-8')
     panel = Path(__file__).with_name('strategy45_panel.html').read_text(encoding='utf-8')
-    return html.replace('</header>', '</header>'+panel, 1) if '</header>' in html else html.replace('</body>', panel+'</body>', 1)
+    from strategy46_ui import compose
+    return HTMLResponse(compose(html, panel), headers={'Cache-Control':'no-store'})
 
 @app.get('/health')
 def health():
@@ -1649,3 +1650,12 @@ async def strategy45_report():
     opened = candidate_refresh.is_open()
     snapshot = _worker_snapshot() if opened else None
     return report(apply_freshness_gate(snapshot, candidate_refresh) if snapshot is not None else None, opened)
+
+@app.get('/api/strategy46-version')
+async def strategy46_version():
+    return dict(build='R1-build46-unified-dashboard',research_only=True,automatic_trading=False,decision='NO_TRADE')
+
+@app.get('/api/strategy46-report')
+async def strategy46_report():
+    result = await strategy45_report()
+    return dict(result, build='R1-build46-unified-dashboard', execution_limit_verified=False)
