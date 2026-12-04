@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from strategy40_r1 import IST, stamp, positive
 from strategy50_r1 import report as prior
-BUILD='R1-build52-consolidated'
+BUILD='R1-build53-broker-audit-ui'
 
 def broker_audit(payload, now):
     # Account-wide conservative count: any execution consumes the research budget.

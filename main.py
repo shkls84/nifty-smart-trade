@@ -1699,11 +1699,13 @@ async def strategy50_report():
     gated = apply_freshness_gate(snapshot, candidate_refresh) if snapshot is not None else None
     return report(gated, opened, datetime.now(timezone.utc))
 
+@app.get('/api/strategy53-version')
 @app.get('/api/strategy52-version')
 async def strategy52_version():
     from strategy52_r1 import BUILD
     return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
 
+@app.get('/api/strategy53-report')
 @app.get('/api/strategy52-report')
 async def strategy52_report():
     from strategy52_r1 import report
