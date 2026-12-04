@@ -1685,3 +1685,16 @@ async def strategy49_version():
 async def strategy49_report():
     from strategy49_r1 import acceptance
     return acceptance(await strategy48_report(), datetime.now(timezone.utc))
+
+@app.get('/api/strategy50-version')
+async def strategy50_version():
+    from strategy50_r1 import BUILD
+    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
+
+@app.get('/api/strategy50-report')
+async def strategy50_report():
+    from strategy50_r1 import report
+    opened = candidate_refresh.is_open()
+    snapshot = _worker_snapshot() if opened else None
+    gated = apply_freshness_gate(snapshot, candidate_refresh) if snapshot is not None else None
+    return report(gated, opened, datetime.now(timezone.utc))
