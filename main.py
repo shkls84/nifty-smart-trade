@@ -1698,3 +1698,28 @@ async def strategy50_report():
     snapshot = _worker_snapshot() if opened else None
     gated = apply_freshness_gate(snapshot, candidate_refresh) if snapshot is not None else None
     return report(gated, opened, datetime.now(timezone.utc))
+
+@app.get('/api/strategy52-version')
+async def strategy52_version():
+    from strategy52_r1 import BUILD
+    return dict(build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
+
+@app.get('/api/strategy52-report')
+async def strategy52_report():
+    from strategy52_r1 import report
+    opened=candidate_refresh.is_open()
+    snapshot=_worker_snapshot() if opened else None
+    gated=apply_freshness_gate(snapshot,candidate_refresh) if snapshot is not None else None
+    return report(gated,opened,datetime.now(timezone.utc))
+
+@app.post('/api/strategy52-broker-audit')
+async def strategy52_broker_audit(request: Request):
+    from strategy52_r1 import broker_audit, BUILD
+    if not _s31_auth(request.headers.get('x-nst-bulk-token','')):
+        return JSONResponse({'status':'AUTH_REQUIRED'},status_code=403)
+    try:
+        payload=await asyncio.wait_for(get_json('/v2/order/trades/get-trades-for-day'),timeout=25)
+        result=broker_audit(payload,datetime.now(timezone.utc))
+    except Exception as exc:
+        result=dict(status='TRADE_BOOK_UNAVAILABLE',execution_limit_verified=False,**_safe_broker_error(exc))
+    return dict(result,build=BUILD,research_only=True,automatic_trading=False,decision='NO_TRADE')
