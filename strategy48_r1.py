@@ -20,7 +20,24 @@ def coverage(mtf,now):
             seen.add(t)
         except (ValueError,TypeError,KeyError,AttributeError): invalid+=1
     missing=sorted(expected-seen)
-    return dict(expected=len(expected),observed=len(seen),missing=len(missing),duplicates=duplicates,invalid=invalid,first_missing=missing[0].isoformat() if missing else None,gate_passed=bool(expected) and not(missing or duplicates or invalid))
+    # Preserve exact gap evidence in compact contiguous ranges. This is
+    # diagnostic only: missing exchange bars are never synthesized.
+    missing_ranges=[]
+    for t in missing:
+        if missing_ranges and t == missing_ranges[-1]['end'] + timedelta(minutes=1):
+            missing_ranges[-1]['end']=t
+            missing_ranges[-1]['count']+=1
+        else:
+            missing_ranges.append({'start':t,'end':t,'count':1})
+    missing_ranges=[{'start':r['start'].isoformat(),'end':r['end'].isoformat(),'count':r['count']} for r in missing_ranges]
+    last_expected=max(expected).isoformat() if expected else None
+    last_observed=max(seen).isoformat() if seen else None
+    return dict(expected=len(expected),observed=len(seen),missing=len(missing),duplicates=duplicates,invalid=invalid,
+                first_missing=missing[0].isoformat() if missing else None,
+                last_missing=missing[-1].isoformat() if missing else None,
+                missing_ranges=missing_ranges,last_expected=last_expected,last_observed=last_observed,
+                trailing_missing=bool(expected and (not seen or max(seen)<max(expected))),
+                gate_passed=bool(expected) and not(missing or duplicates or invalid))
 def report(result,snapshot):
     out=dict(result,build=BUILD,execution_limit_verified=False,external_execution_verified=False,research_only=True,automatic_trading=False,decision='NO_TRADE',signal_ready=False)
     out['blockers']=list(result.get('blockers',[])); out['blockers'].append('BROKER_EXECUTION_LIMIT_UNVERIFIED')
